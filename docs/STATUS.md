@@ -1,3 +1,11 @@
+## Retroid individual display gap attribution (2026-11-29)
+
+The exact Vulkan present-ID probe linked all 1,171 displayed frames and
+all 27 long gaps in a 20-second 2x replay. Longer final GPU submit and
+present-call durations were associated with gaps. Frame association is
+verified, but absolute GPU completion and the exact latch deadline remain
+open. [Trace and probe results](journal/2026-11-29.md#retroid-individual-display-gap-attribution)
+
 ## Retroid guarded triangle batching (2026-11-29)
 
 The opt-in Mali Vulkan candidate issued a merged triangle draw and

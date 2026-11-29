@@ -4073,3 +4073,9 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Branch:** `task/225-retroid-triangle-batching`, based on TASK-224.
 - **Acceptance:** Confirm an actual merged Vulkan draw, compare all 34 fixed-input frame hashes, and check live 2x replay pacing with telemetry and GPU probes off.
 - **Result:** A merged Vulkan draw dispatched and all 34 fixed-input pixel hashes matched. Live 2x A/B/A measured 58.61/58.69/58.68 VBlanks/s with no established pacing gain. The switch remains off by default.
+
+### TASK-226 — Retroid individual display gap attribution (2026-11-29)
+
+- **Branch:** `task/226-retroid-display-gap-attribution`, based on TASK-225.
+- **Acceptance:** Link the worst 2x display gaps to exact buffer stages and report GPU handoff context with the strength of each association.
+- **Result:** Exact SurfaceFlinger joins cover three 2x traces, and the opt-in Vulkan present-ID probe linked all 1,171 displayed frames and 27 long gaps in a live smoke test. Absolute GPU completion and the exact latch deadline are still unknown.

@@ -536,6 +536,13 @@ bool GSDeviceVK::SelectDeviceExtensions(ExtensionList* extension_list, bool enab
 
 	if (enable_surface && !SupportsExtension(VK_KHR_SWAPCHAIN_EXTENSION_NAME, true))
 		return false;
+#ifdef __ANDROID__
+	m_optional_extensions.vk_google_display_timing = enable_surface && GSVulkanGPUFrameTiming::DisplayTimingRequested() &&
+		SupportsExtension(VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME, false);
+	if (GSVulkanGPUFrameTiming::DisplayTimingRequested())
+		Console.WriteLn("VK: display timing requested, extension %s",
+			m_optional_extensions.vk_google_display_timing ? "enabled" : "unavailable");
+#endif
 
 	// Required extensions.
 	for (const char* extension_name : s_required_device_extensions)
@@ -1067,7 +1074,7 @@ bool GSDeviceVK::CreateDevice(VkSurfaceKHR surface, bool enable_validation_layer
 		!m_gpu_renderpass_timing_requested && GSVulkanGPUFrameTiming::SceneTimingRequested();
 	m_gpu_pass_timing_requested = GSVulkanGPUFrameTiming::PassTimingRequested() ||
 		m_gpu_scene_timing_requested || m_gpu_renderpass_timing_requested;
-	if (GSVulkanGPUFrameTiming::Requested() || m_gpu_pass_timing_requested)
+	if (GSVulkanGPUFrameTiming::Requested() || m_optional_extensions.vk_google_display_timing || m_gpu_pass_timing_requested)
 	{
 		m_gpu_frame_timing_enabled = m_gpu_timing_supported;
 		m_gpu_timestamp_valid_bits = queue_family_properties[m_graphics_queue_family_index].timestampValidBits;
@@ -2605,9 +2612,22 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 			return;
 		}
 
-		const VkPresentInfoKHR present_info = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, nullptr, 1,
+		VkPresentInfoKHR present_info = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, nullptr, 1,
 			present_swap_chain->GetRenderingFinishedSemaphorePtr(), 1, present_swap_chain->GetSwapChainPtr(),
 			present_swap_chain->GetCurrentImageIndexPtr(), nullptr};
+#ifdef __ANDROID__
+		const bool display_timing = m_optional_extensions.vk_google_display_timing && vkGetPastPresentationTimingGOOGLE;
+		VkPresentTimeGOOGLE display_time{};
+		VkPresentTimesInfoGOOGLE display_times{VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE};
+		if (display_timing)
+		{
+			display_time.presentID = present_swap_chain->NextDisplayTimingID();
+			// Zero desiredPresentTime labels the present without requesting a schedule.
+			display_times.swapchainCount = 1;
+			display_times.pTimes = &display_time;
+			present_info.pNext = &display_times;
+		}
+#endif
 
 		present_swap_chain->ResetImageAcquireResult();
 
@@ -2615,14 +2635,26 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 		const Common::Timer::Value t_present_start = stats ? Common::Timer::GetCurrentValue() : 0;
 		res = GSVulkanWaitTiming::Measure("present", [&] {
 #ifdef __ANDROID__
-			if (m_gpu_frame_timing_enabled)
+			if (m_gpu_frame_timing_enabled || display_timing)
 			{
 				const u64 begin_ns = GSVulkanWaitTiming::MonotonicNanoseconds();
 				const VkResult result = vkQueuePresentKHR(m_present_queue, &present_info);
 				const u64 end_ns = GSVulkanWaitTiming::MonotonicNanoseconds();
-				__android_log_print(ANDROID_LOG_INFO, GSVulkanGPUFrameTiming::kLogTag,
-					"gpu_present frame=%" PRIu64 " submit=%" PRIu64 " begin_ns=%" PRIu64 " end_ns=%" PRIu64 " result=%d",
-					resources.gpu_timing_frame, resources.fence_counter, begin_ns, end_ns, static_cast<int>(result));
+				if (m_gpu_frame_timing_enabled)
+				{
+					__android_log_print(ANDROID_LOG_INFO, GSVulkanGPUFrameTiming::kLogTag,
+						"gpu_present frame=%" PRIu64 " submit=%" PRIu64 " begin_ns=%" PRIu64 " end_ns=%" PRIu64 " result=%d",
+						resources.gpu_timing_frame, resources.fence_counter, begin_ns, end_ns, static_cast<int>(result));
+				}
+				if (display_timing)
+				{
+					__android_log_print(ANDROID_LOG_INFO, GSVulkanGPUFrameTiming::kLogTag,
+						"display_present generation=%" PRIu64 " present_id=%u frame=%" PRIu64
+						" submit=%" PRIu64 " begin_ns=%" PRIu64 " end_ns=%" PRIu64 " result=%d frame_valid=%u",
+						present_swap_chain->GetDisplayTimingGeneration(), display_time.presentID,
+						resources.gpu_timing_frame, resources.fence_counter, begin_ns, end_ns, static_cast<int>(result),
+						static_cast<unsigned>(m_gpu_frame_timing_enabled));
+				}
 				return result;
 			}
 #endif
@@ -2650,6 +2682,37 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 		// rebuild with the new pre-rotation next frame. Other SUBOPTIMALs keep the swap chain.
 		if (res == VK_SUBOPTIMAL_KHR && present_swap_chain->HasSurfaceRotationChanged())
 			m_resize_requested = true;
+
+#ifdef __ANDROID__
+		// Android 13 retains ten records and queries those at least five presents old.
+		if (display_timing && display_time.presentID % 4 == 0)
+		{
+			// Query on the same swapchain-owning thread. History returns asynchronously; no wait
+			// or unbounded drain is needed. VK_INCOMPLETE can leave results for the next poll.
+			std::array<VkPastPresentationTimingGOOGLE, 16> history;
+			u32 count = static_cast<u32>(history.size());
+			const VkResult timing_result =
+				vkGetPastPresentationTimingGOOGLE(m_device, present_swap_chain->GetSwapChain(), &count, history.data());
+			if (timing_result == VK_SUCCESS || timing_result == VK_INCOMPLETE)
+			{
+				for (u32 index = 0; index < count; ++index)
+				{
+					const VkPastPresentationTimingGOOGLE& timing = history[index];
+					__android_log_print(ANDROID_LOG_INFO, GSVulkanGPUFrameTiming::kLogTag,
+						"display_actual generation=%" PRIu64 " present_id=%u actual_ns=%" PRIu64
+						" earliest_ns=%" PRIu64 " margin_ns=%" PRIu64,
+						present_swap_chain->GetDisplayTimingGeneration(), timing.presentID, timing.actualPresentTime,
+						timing.earliestPresentTime, timing.presentMargin);
+				}
+			}
+			else
+			{
+				__android_log_print(ANDROID_LOG_WARN, GSVulkanGPUFrameTiming::kLogTag,
+					"display_query generation=%" PRIu64 " result=%d", present_swap_chain->GetDisplayTimingGeneration(),
+					static_cast<int>(timing_result));
+			}
+		}
+#endif
 
 		// Grab the next image as soon as possible, that way we spend less time blocked on the next
 		// submission. Don't care if it fails, we'll deal with that at the presentation call site.

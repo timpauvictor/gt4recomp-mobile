@@ -49,6 +49,9 @@ public:
 		bool vk_ext_provoking_vertex : 1;
 		bool vk_ext_memory_budget : 1;
 		bool vk_ext_calibrated_timestamps : 1;
+#ifdef __ANDROID__
+		bool vk_google_display_timing : 1;
+#endif
 		bool vk_ext_rasterization_order_attachment_access : 1;
 		bool vk_ext_roaa_depth : 1; ///< ROAA depth sub-feature (rasterizationOrderDepthAttachmentAccess); optional, often absent when color ROAA is present.
 		bool vk_ext_full_screen_exclusive : 1;

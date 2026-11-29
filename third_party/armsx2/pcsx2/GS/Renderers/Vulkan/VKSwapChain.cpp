@@ -37,6 +37,9 @@ namespace
 	// Diagnostic counters for present/acquire stalls (esp. on tiler-class drivers).
 	// Atomics so MTGS-thread acquire/present writes are race-free under reads from any thread.
 	std::atomic<bool> s_stats_enabled{false};
+#ifdef __ANDROID__
+	std::atomic<u64> s_display_timing_generation{0};
+#endif
 	std::atomic<u64> s_acquire_count{0};
 	std::atomic<u64> s_acquire_total_ns{0};
 	std::atomic<u64> s_acquire_max_ns{0};
@@ -936,6 +939,11 @@ bool VKSwapChain::CreateSwapChain()
 		LOG_VULKAN_ERROR(res, "vkCreateSwapchainKHR failed: ");
 		return false;
 	}
+
+#ifdef __ANDROID__
+	m_display_timing_generation = s_display_timing_generation.fetch_add(1, std::memory_order_relaxed) + 1;
+	m_display_timing_id = 0;
+#endif
 
 	// Now destroy the old swap chain, since it's been recreated.
 	// We can do this immediately since all work should have been completed before calling resize.
