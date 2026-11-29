@@ -4097,3 +4097,4 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Branch:** `task/229-retroid-vertex-self-copy`, based on TASK-228.
 - **Acceptance:** Check ARM64 vertex state and fixed-frame parity, then compare probe-free 2x pacing in an A/B/A.
 - **Result:** All 2,304 kernel cases and 34 pixel hashes matched. Live long display gaps were 91, 78 and 81, with no established repeatable improvement. The switch remains off by default.
+- **Research summary:** [Retroid 2x performance findings](docs/journal/2026-11-29.md#retroid-2x-performance-findings).

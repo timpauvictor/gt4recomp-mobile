@@ -1,3 +1,12 @@
+## Retroid 2x performance findings (2026-11-29)
+
+Late CPU submissions and longer GPU completion delays both contribute
+to display gaps. The Mali driver's available Vulkan paths constrain
+the renderer, and the GPU-only ceiling remains unknown. Neither guarded
+optimization established a repeatable gain. Keep the current baseline
+and revisit when a whole repeated operation can be removed.
+[Research summary](journal/2026-11-29.md#retroid-2x-performance-findings)
+
 ## Retroid packed triangle-strip self-copy (2026-11-29)
 
 The opt-in ARM64 candidate matched all 34 captured frames and passed
