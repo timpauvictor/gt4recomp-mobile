@@ -1,3 +1,10 @@
+## Retroid buffer readiness and latch (2026-11-29)
+
+A complete 60-second 2x Vulkan replay linked GPU-ready and SurfaceFlinger
+latch timestamps to scanout. Buffer delivery cadence dominated the fully
+linked long intervals. See the
+[frame-delivery report](journal/2026-11-29.md#retroid-frame-readiness-and-latch).
+
 ## Retroid replay scheduling and buffer delivery (2026-11-29)
 
 The retained Perfetto segment shows the game queued buffers during all 63

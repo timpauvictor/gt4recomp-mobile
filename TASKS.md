@@ -3973,3 +3973,9 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 
 - **Branch:** `task/208-retroid-perfetto-analysis`, based on TASK-207.
 - **Result:** Compared runnable time and Android buffer delivery over the 11.68-second scheduling window recovered from the 60-second recording. Documented the trace coverage and limits. Full frame-level readiness and latch timing is the next experiment.
+
+### TASK-209 — Retroid buffer readiness, latch and present (2026-11-29)
+
+- **Branch:** `task/209-retroid-frame-delivery`, based on TASK-208.
+- **Acceptance:** Keep the 2x Vulkan dev replay and renderer settings fixed. Capture complete scheduler and SurfaceFlinger frame events, match layer events to actual scanout, and identify which delivery stage explains the longer gaps.
+- **Result:** Full capture verified. Queue cadence dominated all 177 consecutive linked long presentation intervals.
