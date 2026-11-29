@@ -4098,3 +4098,10 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Acceptance:** Check ARM64 vertex state and fixed-frame parity, then compare probe-free 2x pacing in an A/B/A.
 - **Result:** All 2,304 kernel cases and 34 pixel hashes matched. Live long display gaps were 91, 78 and 81, with no established repeatable improvement. The switch remains off by default.
 - **Research summary:** [Retroid 2x performance findings](docs/journal/2026-11-29.md#retroid-2x-performance-findings).
+
+### TASK-230 — Retroid thread placement A/B (2026-11-29)
+
+- **Branch:** `task/230-retroid-thread-placement`, based on TASK-229.
+- **Acceptance:** Find where the emulation core's "CPU Thread" runs on the Retroid, then test whether keeping it (and the game's `gt4-vu1` worker) on the performance cores improves probe-free 2x pacing.
+- **Result:** The CPU Thread ran about 86% on the Cortex-A55 cores in the baseline trace, and the boot-time pin does not hold. Pinning it, alone or with `gt4-vu1`, moved it to the big cores but did not improve pacing; the pinned runs had more long display gaps. Both switches stay off by default.
+- **Research summary:** [Retroid thread placement](docs/journal/2026-11-29.md#retroid-thread-placement).

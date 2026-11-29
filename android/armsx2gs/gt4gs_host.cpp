@@ -56,6 +56,10 @@
 #include "gt4gs_replayer.h"
 
 #include <android/log.h>
+#include <dirent.h>
+#include <sched.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 #include <android/native_window.h>
 
 #include <atomic>
@@ -316,11 +320,88 @@ void HashParityFrame(u32 packet, bool is_vsync) {
     VMManager::SetState(VMState::Stopping);
 }
 
+// TASK-230: the CPU thread's allowed cores, watched and (opt-in) kept on the performance cores. The device showed the
+// thread ("CPU Thread", the one VMManager pins at boot) allowed on all eight cores and running about 86% on the
+// Cortex-A55 cores. The watcher logs every change of the mask so the point where the pin is lost is on record, and
+// with `PinCpuThread = true` under [GT4GS] it sets the performance-core mask again whenever the thread differs.
+std::atomic<bool> s_pin_cpu_thread{false};
+std::atomic<bool> s_pin_vu1_thread{false};  // [GT4GS] PinVu1Thread: the game library's "gt4-vu1" worker
+
+std::uint64_t ThreadAffinityMask(pid_t tid) {
+  cpu_set_t set;
+  CPU_ZERO(&set);
+  if (sched_getaffinity(tid, sizeof(set), &set) != 0) return 0;
+  std::uint64_t mask = 0;
+  for (unsigned cpu = 0; cpu < 64; ++cpu) {
+    if (CPU_ISSET(cpu, &set)) mask |= std::uint64_t{1} << cpu;
+  }
+  return mask;
+}
+
+bool SetThreadAffinityMask(pid_t tid, std::uint64_t mask) {
+  cpu_set_t set;
+  CPU_ZERO(&set);
+  for (unsigned cpu = 0; cpu < 64; ++cpu) {
+    if (mask & (std::uint64_t{1} << cpu)) CPU_SET(cpu, &set);
+  }
+  return sched_setaffinity(tid, sizeof(set), &set) == 0;
+}
+
+// Keeps every thread of this process whose name is `name` on `mask`; logs each placement it has to repeat.
+void PinNamedThread(const char *name, std::uint64_t mask) {
+  DIR *tasks = opendir("/proc/self/task");
+  if (tasks == nullptr) return;
+  while (const dirent *entry = readdir(tasks)) {
+    const pid_t tid = static_cast<pid_t>(std::atoi(entry->d_name));
+    if (tid <= 0) continue;
+    char path[64];
+    std::snprintf(path, sizeof path, "/proc/self/task/%d/comm", static_cast<int>(tid));
+    char comm[32] = {};
+    if (FILE *file = std::fopen(path, "r")) {
+      if (std::fgets(comm, sizeof comm, file) == nullptr) comm[0] = '\0';
+      std::fclose(file);
+    }
+    comm[std::strcspn(comm, "\n")] = '\0';
+    if (std::strcmp(comm, name) != 0) continue;
+    const std::uint64_t current = ThreadAffinityMask(tid);
+    if (current == mask) continue;
+    const bool ok = SetThreadAffinityMask(tid, mask);
+    LogLine("%s thread %d allowed 0x%llx, pinned to 0x%llx: %s", name, static_cast<int>(tid),
+            static_cast<unsigned long long>(current), static_cast<unsigned long long>(mask), ok ? "ok" : "failed");
+  }
+  closedir(tasks);
+}
+
+void WatchCpuThreadAffinity(pid_t tid, const std::atomic<bool> *stop) {
+  std::uint64_t last = ~std::uint64_t{0};
+  while (!stop->load()) {
+    std::uint64_t mask = ThreadAffinityMask(tid);
+    const std::uint64_t performance = VMManager::Internal::GetPerformanceClusterAffinityMask();
+    if (mask != last) {
+      LogLine("cpu thread %d allowed cores 0x%llx (performance cores 0x%llx, pin %s)", static_cast<int>(tid),
+              static_cast<unsigned long long>(mask), static_cast<unsigned long long>(performance),
+              s_pin_cpu_thread.load() ? "on" : "off");
+      last = mask;
+    }
+    if (s_pin_cpu_thread.load() && performance != 0 && mask != performance) {
+      const bool ok = SetThreadAffinityMask(tid, performance);
+      LogLine("cpu thread %d pinned to 0x%llx: %s", static_cast<int>(tid), static_cast<unsigned long long>(performance),
+              ok ? "ok" : "failed");
+      last = ~std::uint64_t{0};  // log the result on the next pass
+    }
+    if (s_pin_vu1_thread.load() && performance != 0) PinNamedThread("gt4-vu1", performance);
+    std::this_thread::sleep_for(std::chrono::milliseconds(250));
+  }
+}
+
 // Boot the GS-only VM with live stream records or a fixed graphics dump.
 void CpuThreadMain() {
   bool ok = false;
   std::string why = "CPU thread did not start";
+  std::atomic<bool> stop_affinity_watch{false};
+  std::thread affinity_watch;
   if (VMManager::Internal::CPUThreadInitialize()) {
+    affinity_watch = std::thread(WatchCpuThreadAffinity, static_cast<pid_t>(syscall(SYS_gettid)), &stop_affinity_watch);
     VMManager::ApplySettings();
     GSDumpReplayer::SetIsDumpRunner(true);
 
@@ -369,6 +450,8 @@ void CpuThreadMain() {
     why = "CPU thread initialization failed";
   }
 
+  stop_affinity_watch.store(true);
+  if (affinity_watch.joinable()) affinity_watch.join();
   VMManager::Internal::CPUThreadShutdown();
   if (!ok) {
     {
@@ -791,6 +874,8 @@ int gt4gs_start(const Gt4gsStartInfo *info) {
   }
 
   const bool queue_timing = s_settings.GetBoolValue("GT4GS", "QueueTiming", false);
+  s_pin_cpu_thread.store(s_settings.GetBoolValue("GT4GS", "PinCpuThread", false));
+  s_pin_vu1_thread.store(s_settings.GetBoolValue("GT4GS", "PinVu1Thread", false));
   const std::uint32_t frames_in_flight = s_settings.GetStringValue("GT4GS", "FramesInFlight") == "3"
                                            ? 3 : QueueSource::kDefaultFramesInFlight;
   s_parity_dump_path.clear();

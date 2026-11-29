@@ -1,3 +1,11 @@
+## Retroid thread placement (2026-11-29)
+
+The emulation core's CPU Thread ran mostly on the little cores, but keeping
+it and `gt4-vu1` on the performance cores did not improve 2x pacing and
+added 36-47 long display gaps per minute. The opt-in switches
+`PinCpuThread` and `PinVu1Thread` stay off.
+[Details](journal/2026-11-29.md#retroid-thread-placement)
+
 ## Retroid 2x performance findings (2026-11-29)
 
 Late CPU submissions and longer GPU completion delays both contribute
