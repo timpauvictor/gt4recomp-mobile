@@ -10,6 +10,7 @@
 #include "GS/GSUtil.h"
 #include "GS/Renderers/Vulkan/GSDeviceVK.h"
 #include "GS/Renderers/Vulkan/GSVulkanWaitTiming.h"
+#include "GS/Renderers/Vulkan/GSVulkanGPUFrameTiming.h"
 #include "GS/Renderers/Vulkan/GSLsfg.h"
 #include "GS/Renderers/Vulkan/VKBuilders.h"
 #include "GS/Renderers/Vulkan/VKShaderCache.h"
@@ -1058,6 +1059,16 @@ bool GSDeviceVK::CreateDevice(VkSurfaceKHR surface, bool enable_validation_layer
 		m_gpu_timing_supported = false;
 		m_spinning_supported = false;
 	}
+
+	if (GSVulkanGPUFrameTiming::Requested())
+	{
+		m_gpu_frame_timing_enabled = m_gpu_timing_supported;
+		m_gpu_timestamp_valid_bits = queue_family_properties[m_graphics_queue_family_index].timestampValidBits;
+		__android_log_print(ANDROID_LOG_INFO, GSVulkanGPUFrameTiming::kLogTag,
+			"gpu_config enabled=%u valid_bits=%u timestamp_period_ns=%.9g",
+			static_cast<unsigned>(m_gpu_frame_timing_enabled), m_gpu_timestamp_valid_bits,
+			static_cast<double>(m_device_properties.limits.timestampPeriod));
+	}
 #endif
 
 	if (m_spinning_supported)
@@ -1810,7 +1821,7 @@ std::vector<std::string> GSDeviceVK::GetExtendedStats() const
 
 void GSDeviceVK::StartGPUTiming(u32 index)
 {
-	if (m_gpu_timing_enabled || m_spin_timer)
+	if (m_gpu_timing_enabled || m_gpu_frame_timing_enabled || m_spin_timer)
 	{
 		FrameResources& resources = m_frame_resources[index];
 		vkCmdResetQueryPool(resources.command_buffers[1], m_timestamp_query_pool, index * 2, 2);
@@ -1824,7 +1835,7 @@ void GSDeviceVK::EndGPUTiming(u32 index)
 {
 	FrameResources& resources = m_frame_resources[index];
 
-	const bool wants_timestamp = m_gpu_timing_enabled || m_spin_timer;
+	const bool wants_timestamp = m_gpu_timing_enabled || m_gpu_frame_timing_enabled || m_spin_timer;
 
 	if (wants_timestamp && resources.timestamp_query_state == QueryState::Querying)
 	{
@@ -1838,7 +1849,7 @@ void GSDeviceVK::ReadGPUTiming(u32 index)
 {
 	FrameResources& resources = m_frame_resources[index];
 
-	const bool wants_timestamps = m_gpu_timing_enabled || resources.spin_id >= 0;
+	const bool wants_timestamps = m_gpu_timing_enabled || m_gpu_frame_timing_enabled || resources.spin_id >= 0;
 
 	if (wants_timestamps && resources.timestamp_query_state == QueryState::Ready)
 	{
@@ -1848,6 +1859,21 @@ void GSDeviceVK::ReadGPUTiming(u32 index)
 				sizeof(u64) * timestamps.size(), timestamps.data(), sizeof(u64), VK_QUERY_RESULT_64_BIT);
 		if (res == VK_SUCCESS)
 		{
+#ifdef __ANDROID__
+			if (m_gpu_frame_timing_enabled && resources.gpu_timing_submit_ns != 0)
+			{
+				const u64 elapsed_ticks = GSVulkanGPUFrameTiming::TickDelta(
+					timestamps[0], timestamps[1], m_gpu_timestamp_valid_bits);
+				const double gpu_ns = elapsed_ticks * static_cast<double>(m_device_properties.limits.timestampPeriod);
+				// The query pair brackets the draw buffer. The optional upload buffer precedes it.
+				__android_log_print(ANDROID_LOG_INFO, GSVulkanGPUFrameTiming::kLogTag,
+					"gpu_submit frame=%" PRIu64 " submit=%" PRIu64 " cpu_submit_ns=%" PRIu64
+					" gpu_begin_tick=%" PRIu64 " gpu_end_tick=%" PRIu64 " gpu_ns=%.1f ends_frame=%u init=%u",
+					resources.gpu_timing_frame, resources.fence_counter, resources.gpu_timing_submit_ns,
+					timestamps[0], timestamps[1], gpu_ns, static_cast<unsigned>(resources.gpu_timing_ends_frame),
+					static_cast<unsigned>(resources.init_buffer_used));
+			}
+#endif
 			// if we didn't write the timestamp at the start of the cmdbuffer (just enabled timing), the first TS will be zero
 			if (timestamps[0] > 0 && m_gpu_timing_enabled)
 			{
@@ -2100,6 +2126,14 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 	// on the write-combined road -- each of these six calls returns on a compare.
 	FlushStreamRingWrites();
 
+#ifdef __ANDROID__
+	if (m_gpu_frame_timing_enabled)
+	{
+		resources.gpu_timing_frame = m_gpu_timing_frame;
+		resources.gpu_timing_ends_frame = present_swap_chain != nullptr;
+		resources.gpu_timing_submit_ns = GSVulkanWaitTiming::MonotonicNanoseconds();
+	}
+#endif
 	res = GSVulkanWaitTiming::Measure("submit_graphics", [&] {
 		return vkQueueSubmit(m_graphics_queue, 1, &submit_info, resources.fence);
 	});
@@ -2109,8 +2143,16 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 		if (res == VK_ERROR_DEVICE_LOST)
 			ReportDeviceFault();
 		m_last_submit_failed = true;
+#ifdef __ANDROID__
+		resources.gpu_timing_submit_ns = 0;
+#endif
 		return;
 	}
+
+#ifdef __ANDROID__
+	if (m_gpu_frame_timing_enabled && resources.gpu_timing_ends_frame)
+		++m_gpu_timing_frame;
+#endif
 
 	if (spin_cycles != 0)
 		SubmitSpinCommand(m_current_frame, spin_cycles);
@@ -2143,6 +2185,18 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 		const bool stats = VKSwapChain::IsPresentStatsEnabled();
 		const Common::Timer::Value t_present_start = stats ? Common::Timer::GetCurrentValue() : 0;
 		res = GSVulkanWaitTiming::Measure("present", [&] {
+#ifdef __ANDROID__
+			if (m_gpu_frame_timing_enabled)
+			{
+				const u64 begin_ns = GSVulkanWaitTiming::MonotonicNanoseconds();
+				const VkResult result = vkQueuePresentKHR(m_present_queue, &present_info);
+				const u64 end_ns = GSVulkanWaitTiming::MonotonicNanoseconds();
+				__android_log_print(ANDROID_LOG_INFO, GSVulkanGPUFrameTiming::kLogTag,
+					"gpu_present frame=%" PRIu64 " submit=%" PRIu64 " begin_ns=%" PRIu64 " end_ns=%" PRIu64 " result=%d",
+					resources.gpu_timing_frame, resources.fence_counter, begin_ns, end_ns, static_cast<int>(result));
+				return result;
+			}
+#endif
 			return vkQueuePresentKHR(m_present_queue, &present_info);
 		});
 		if (stats)

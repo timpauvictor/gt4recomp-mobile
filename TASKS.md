@@ -3996,3 +3996,9 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 
 - **Branch:** `task/212-retroid-fence-waits`, based on TASK-211.
 - **Result:** A second no-sampler replay reproduced the Mali worker wake during present and game-process Binder wakes during acquire. The Perfetto producer failed to enable the three requested DMA fence events.
+
+### TASK-213 — Retroid per-frame Vulkan GPU timestamps (2026-11-29)
+
+- **Branch:** `task/213-retroid-gpu-frame-timing`, based on TASK-212.
+- **Acceptance:** Collect nonblocking GPU query results grouped by frame and correlate with host present and Android handoff at 2x Vulkan.
+- **Result:** Device run matched 3,441 complete GPU frame groups. Long pre-enqueue waits were concentrated on frames with long GPU query spans.

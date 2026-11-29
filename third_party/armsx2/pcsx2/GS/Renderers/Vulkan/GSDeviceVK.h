@@ -383,6 +383,11 @@ private:
 		u32 submit_timestamp = 0;
 		bool init_buffer_used = false;
 		bool needs_fence_wait = false;
+#ifdef __ANDROID__
+		u64 gpu_timing_frame = 0;
+		u64 gpu_timing_submit_ns = 0;
+		bool gpu_timing_ends_frame = false;
+#endif
 		QueryState timestamp_query_state = QueryState::None;
 		QueryState pipeline_statistics_query = QueryState::None;
 
@@ -453,6 +458,11 @@ private:
 	float m_accumulated_gpu_time = 0.0f;
 	bool m_gpu_timing_enabled = false;
 	bool m_gpu_timing_supported = false;
+	bool m_gpu_frame_timing_enabled = false;
+#ifdef __ANDROID__
+	u32 m_gpu_timestamp_valid_bits = 0;
+	u64 m_gpu_timing_frame = 1;
+#endif
 
 	VkQueryPool m_pipeline_statistics_query_pool = VK_NULL_HANDLE;
 	GPUPipelineStatistics m_accumulated_gpu_pipeline_statistics{};

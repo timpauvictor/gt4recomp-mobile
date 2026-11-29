@@ -1,3 +1,9 @@
+## Retroid per-frame Vulkan GPU timing (2026-11-29)
+
+At 2x Vulkan, 3,441 handoffs linked to GPU timestamps. The GPU span median
+was 18.355 ms among long handoffs with substantial host pre-enqueue time.
+See the [measured replay](journal/2026-11-29.md#retroid-per-frame-vulkan-gpu-timing).
+
 ## Retroid Vulkan wake dependencies (2026-11-29)
 
 Two no-sampler traces identify the Mali backend worker as the waker before
