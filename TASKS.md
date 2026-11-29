@@ -3968,3 +3968,8 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Branch:** `task/207-retroid-vulkan-waits`, based on TASK-206.
 - **Acceptance:** Trace Vulkan waits during a 60-second GT4-dev replay at 2x Vulkan and compare the timestamps with SurfaceFlinger presentation intervals. Keep Vulkan call arguments and behavior fixed.
 - **State:** Verified on device with a 60-second 2x Vulkan replay, local and archive analysis fixtures, and Android renderer build.
+
+### TASK-208 — Retroid Perfetto scheduling and buffer delivery (2026-11-29)
+
+- **Branch:** `task/208-retroid-perfetto-analysis`, based on TASK-207.
+- **Result:** Compared runnable time and Android buffer delivery over the 11.68-second scheduling window recovered from the 60-second recording. Documented the trace coverage and limits. Full frame-level readiness and latch timing is the next experiment.

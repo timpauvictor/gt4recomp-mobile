@@ -1,3 +1,11 @@
+## Retroid replay scheduling and buffer delivery (2026-11-29)
+
+The retained Perfetto segment shows the game queued buffers during all 63
+long presentation gaps without a long Vulkan present call. Runnable delay
+does not favor an affinity change in this sample. The next measurement
+needs full trace coverage and per-buffer readiness and latch timestamps.
+See the [journal](journal/2026-11-29.md#retroid-perfetto-scheduling-and-buffer-delivery).
+
 ## Retroid Vulkan wait timing (2026-11-29)
 
 The Android Vulkan renderer can log monotonic host-call spans for fences,
