@@ -4067,3 +4067,9 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Branch:** `task/224-retroid-gs-parity-replay`, based on TASK-223.
 - **Acceptance:** Render the same 2x GS dump on the Retroid in two fresh baseline sessions and compare packet indices, dimensions, and hashes for every frame.
 - **Result:** All 34 frames matched across two fresh Mali-G77 Vulkan sessions. The parser rejects incomplete or mismatched runs. The batching candidate remains untested.
+
+### TASK-225 — Retroid guarded triangle batching (2026-11-29)
+
+- **Branch:** `task/225-retroid-triangle-batching`, based on TASK-224.
+- **Acceptance:** Confirm an actual merged Vulkan draw, compare all 34 fixed-input frame hashes, and check live 2x replay pacing with telemetry and GPU probes off.
+- **Result:** A merged Vulkan draw dispatched and all 34 fixed-input pixel hashes matched. Live 2x A/B/A measured 58.61/58.69/58.68 VBlanks/s with no established pacing gain. The switch remains off by default.

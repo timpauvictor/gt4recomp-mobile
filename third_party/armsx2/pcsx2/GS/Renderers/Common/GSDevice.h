@@ -1359,6 +1359,7 @@ struct alignas(16) GSHWDrawConfig
 		u32 aggregate_hits = 0;
 		u32 disjoint = 0;
 		u32 capped = 0;
+		u32 merged = 0;
 	};
 	TriangleBoundTraffic traffic_triangle_bounds;
 	u8 traffic_primitive_class = GS_INVALID_CLASS;

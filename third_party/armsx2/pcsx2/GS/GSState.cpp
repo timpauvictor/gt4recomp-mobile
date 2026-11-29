@@ -6177,7 +6177,8 @@ bool GSState::TrianglesAreQuads(bool shuffle_check)
 }
 
 template<u32 primclass>
-GSState::PRIM_OVERLAP GSState::GetPrimitiveOverlapDrawlistImpl(bool save_drawlist, bool save_bbox, float bbox_scale, u32* max_size)
+GSState::PRIM_OVERLAP GSState::GetPrimitiveOverlapDrawlistImpl(bool save_drawlist, bool save_bbox, float bbox_scale, u32* max_size,
+	[[maybe_unused]] bool batch_disjoint_triangles)
 {
 	const GSVector4i xyof = m_context->scissor.xyof.xyxy();
 
@@ -6263,7 +6264,7 @@ GSState::PRIM_OVERLAP GSState::GetPrimitiveOverlapDrawlistImpl(bool save_drawlis
 	if constexpr (primclass == GS_TRIANGLE_CLASS)
 	{
 		static const bool traffic_requested = GSVulkanGPUFrameTiming::PassTrafficRequested();
-		if (traffic_requested && save_drawlist)
+		if (save_drawlist && (traffic_requested || batch_disjoint_triangles))
 			traffic_constituents.emplace();
 	}
 #endif
@@ -6641,19 +6642,54 @@ GSState::PRIM_OVERLAP GSState::GetPrimitiveOverlapDrawlistImpl(bool save_drawlis
 			if (all.Intersects(bbox))
 			{
 #ifdef __ANDROID__
+				bool keep_split = true;
 				if (traffic_constituents)
 				{
-					++m_traffic_triangle_bounds.aggregate_hits;
-					if (traffic_constituent_count > MAX_TRAFFIC_CONSTITUENTS)
-						++m_traffic_triangle_bounds.capped;
-					else if (std::none_of(traffic_constituents->begin(),
+					const bool capped = traffic_constituent_count > MAX_TRAFFIC_CONSTITUENTS;
+					// Use a strict separation margin for the candidate, and test against the
+					// current batch, which may already include earlier accepted groups.
+					const BoundingOct coverage = batch_disjoint_triangles ? bbox.ExpandOne() : bbox;
+					const bool disjoint = !capped && std::none_of(traffic_constituents->begin(),
 						traffic_constituents->begin() + traffic_constituent_count,
-						[&bbox](const BoundingOct& constituent) { return constituent.Intersects(bbox); }))
-						++m_traffic_triangle_bounds.disjoint;
+						[&coverage](const BoundingOct& constituent) { return constituent.Intersects(coverage); });
+					if (batch_disjoint_triangles && disjoint)
+					{
+						keep_split = false;
+						++m_traffic_triangle_bounds.merged;
+						[[maybe_unused]] static const bool logged = [] {
+							Console.WriteLn("GT4 Vulkan triangle batching removed a feedback split");
+							return true;
+						}();
+					}
+					else if (batch_disjoint_triangles)
+					{
+						static const bool parity = [] {
+							const char* value = std::getenv("GT4_GS_PARITY_REPLAY");
+							return value && value[0] == '1' && value[1] == '\0';
+						}();
+						if (parity && !capped && std::none_of(traffic_constituents->begin(),
+							traffic_constituents->begin() + traffic_constituent_count,
+							[&bbox](const BoundingOct& constituent) { return constituent.Intersects(bbox); }))
+						{
+							[[maybe_unused]] static const bool logged = [] {
+								Console.WriteLn("GT4 Vulkan triangle batching rejected a split by separation margin");
+								return true;
+							}();
+						}
+					}
+					else
+					{
+						++m_traffic_triangle_bounds.aggregate_hits;
+						m_traffic_triangle_bounds.capped += capped;
+						m_traffic_triangle_bounds.disjoint += disjoint;
+					}
 				}
+				if (keep_split)
 #endif
-				overlap = PRIM_OVERLAP_YES;
-				break;
+				{
+					overlap = PRIM_OVERLAP_YES;
+					break;
+				}
 			}
 
 #ifdef __ANDROID__
@@ -6714,7 +6750,8 @@ GSState::PRIM_OVERLAP GSState::GetPrimitiveOverlapDrawlistImpl(bool save_drawlis
 	return overlap;
 }
 
-GSState::PRIM_OVERLAP GSState::GetPrimitiveOverlapDrawlist(bool save_drawlist, bool save_bbox, float bbox_scale, u32* max_size)
+GSState::PRIM_OVERLAP GSState::GetPrimitiveOverlapDrawlist(bool save_drawlist, bool save_bbox, float bbox_scale, u32* max_size,
+	bool batch_disjoint_triangles)
 {
 	switch (m_vt.m_primclass)
 	{
@@ -6723,7 +6760,7 @@ GSState::PRIM_OVERLAP GSState::GetPrimitiveOverlapDrawlist(bool save_drawlist, b
 		case GS_LINE_CLASS:
 			return GetPrimitiveOverlapDrawlistImpl<GS_LINE_CLASS>(save_drawlist, save_bbox, bbox_scale, max_size);
 		case GS_TRIANGLE_CLASS:
-			return GetPrimitiveOverlapDrawlistImpl<GS_TRIANGLE_CLASS>(save_drawlist, save_bbox, bbox_scale, max_size);
+			return GetPrimitiveOverlapDrawlistImpl<GS_TRIANGLE_CLASS>(save_drawlist, save_bbox, bbox_scale, max_size, batch_disjoint_triangles);
 		case GS_SPRITE_CLASS:
 			return GetPrimitiveOverlapDrawlistImpl<GS_SPRITE_CLASS>(save_drawlist, save_bbox, bbox_scale, max_size);
 		default:

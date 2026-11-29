@@ -10602,6 +10602,23 @@ void GSDeviceVK::SendHWDraw(const GSHWDrawConfig& config, const PipelineSelector
 			p += count;
 		}
 
+#ifdef __ANDROID__
+		if (config.traffic_triangle_bounds.merged != 0)
+		{
+			static const bool parity = [] {
+				const char* value = std::getenv("GT4_GS_PARITY_REPLAY");
+				return value && value[0] == '1' && value[1] == '\0';
+			}();
+			if (parity)
+			{
+				[[maybe_unused]] static const bool logged = [&] {
+					Console.WriteLn("GT4 Vulkan triangle batching dispatched merged_boundaries=%u subdraws=%u",
+						config.traffic_triangle_bounds.merged, draw_list_size);
+					return true;
+				}();
+			}
+		}
+#endif
 		return;
 	}
 

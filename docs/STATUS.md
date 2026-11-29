@@ -1,3 +1,11 @@
+## Retroid guarded triangle batching (2026-11-29)
+
+The opt-in Mali Vulkan candidate issued a merged triangle draw and
+matched all 34 baseline frame hashes at 2x. The live 60-second A/B/A
+ran at 58.61, 58.69 and 58.68 VBlanks/s, with no established pacing gain.
+The switch remains off by default.
+[Candidate and parity evidence](journal/2026-11-29.md#retroid-guarded-triangle-batching)
+
 ## Retroid GS dump playback baseline (2026-11-29)
 
 Two fresh 2x Vulkan runs of the same fixed Laguna Seca GS dump produced
