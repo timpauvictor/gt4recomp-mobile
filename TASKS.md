@@ -4025,3 +4025,9 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 
 - **Branch:** `task/217-retroid-pass-traffic`, based on TASK-216.
 - **Result:** Sampled pass metadata identifies same-attachment feedback mode changes as the dominant closing reason for expensive passes. Added reusable capture and analysis commands.
+
+### TASK-218 — Verify Retroid Vulkan feedback carry eligibility (2026-11-29)
+
+- **Branch:** `task/218-retroid-feedback-eligibility`, based on TASK-217.
+- **Acceptance:** Verify the device capabilities and existing carry policy before building a same-target carry candidate.
+- **Result:** Stock Mali-G77 Vulkan lacks both ordered framebuffer fetch and a dedicated feedback-loop layout. The existing gate excludes this path. The next experiment is to measure one-barrier and split-draw feedback workloads on the current path.

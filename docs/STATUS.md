@@ -1,3 +1,10 @@
+## Retroid Vulkan feedback carry eligibility (2026-11-29)
+
+The stock Mali-G77 Vulkan driver lacks the extensions required by the
+renderer’s validated Mali feedback-carry path. The next 2x replay probe
+will distinguish split feedback draws from the cost common to feedback
+passes. See the [device check and experiment](journal/2026-11-29.md#retroid-vulkan-feedback-carry-eligibility).
+
 ## Retroid feedback pass boundaries (2026-11-29)
 
 Passes ending on same-attachment feedback changes account for about
