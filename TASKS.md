@@ -3945,3 +3945,9 @@ compatibility pin (executable, target, disc, renderer, settings); a disposable d
 an uninterrupted run at the same guest boundary; a coordinated capture boundary (EE, VU and GS workers fenced, GPU work finished,
 in-flight card and disc I/O settled); a CoreGS 2.0 logical state independent of Vulkan handles (the external GS process separate
 or excluded); then the launcher's save and resume flow. Effort is not measured. Starts only on the owner's word after 1.3.0.
+
+### TASK-202 — Retroid Pocket 4 Pro replay smoke test (2026-11-29)
+
+- **State:** Implemented on `task/202-android-replay-harness`. Three automated cold starts passed on the Retroid at 2x, plus missing-device and open-session checks.
+- **Acceptance:** Launch the installed Android APK through ADB, open Replay Theater, start the first saved replay, and verify that playback advances. Keep the current 2x settings. Stop cleanly when a device is missing or a game session is open.
+- **Evidence:** See the [Retroid journal](docs/journal/2026-11-29.md).
