@@ -1354,6 +1354,13 @@ struct alignas(16) GSHWDrawConfig
 	GSVector4i samplearea; ///< Area in the texture which will be sampled.
 	Topology topology;  ///< Draw topology
 #ifdef __ANDROID__
+	struct TriangleBoundTraffic
+	{
+		u32 aggregate_hits = 0;
+		u32 disjoint = 0;
+		u32 capped = 0;
+	};
+	TriangleBoundTraffic traffic_triangle_bounds;
 	u8 traffic_primitive_class = GS_INVALID_CLASS;
 	u8 traffic_preliminary_overlap = 0;
 #endif

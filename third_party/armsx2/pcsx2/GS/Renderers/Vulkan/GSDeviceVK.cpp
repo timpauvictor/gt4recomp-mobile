@@ -1988,6 +1988,14 @@ void GSDeviceVK::RecordGpuFeedbackBatch(const GSHWDrawConfig& config, const GSHW
 	const u32 shader_state = ps.blend_a | (ps.blend_b << 2) | (ps.blend_c << 4) | (ps.blend_d << 6) |
 		(ps.blend_mix << 8) | (ps.blend_hw << 10) | (ps.pabe << 13) | (ps.a_masked << 14) |
 		(ps.tex_is_fb << 15) | (ps.fbmask << 16) | (ps.date << 17) | (static_cast<u32>(ps.afail) << 21);
+	// TASK-220's dominant feedback draw has destination-alpha test 5 and blend A/B/C/D = 0/2/1/1.
+	if (shader_state == 0x0a0058 && blend.key == 0 && color && !depth &&
+		config.traffic_primitive_class == GS_TRIANGLE_CLASS)
+	{
+		traffic.dominant_triangle_bounds.aggregate_hits += config.traffic_triangle_bounds.aggregate_hits;
+		traffic.dominant_triangle_bounds.disjoint += config.traffic_triangle_bounds.disjoint;
+		traffic.dominant_triangle_bounds.capped += config.traffic_triangle_bounds.capped;
+	}
 	for (GpuSplitDrawState& state : traffic.split_states)
 	{
 		if (state.draws == 0)
@@ -2038,7 +2046,8 @@ void GSDeviceVK::LogGpuPassTraffic(const FrameResources& resources, u32 sample, 
 		" color_format=%d depth_format=%d color_load=%d color_store=%d depth_load=%d depth_store=%d"
 		" stencil_load=%d stencil_store=%d declared_feedback=%u close=%s"
 		" one_barrier_draws=%u full_barrier_draws=%u full_barrier_subdraws=%u color_barrier_calls=%u depth_barrier_calls=%u"
-		" split_states=%s unclassified_split_draws=%u unclassified_split_subdraws=%u",
+		" split_states=%s unclassified_split_draws=%u unclassified_split_subdraws=%u"
+		" dominant_bound_hits=%u dominant_bound_disjoint=%u dominant_bound_capped=%u",
 		resources.gpu_timing_frame, resources.fence_counter,
 		stage_names[static_cast<size_t>(resources.gpu_scene_samples[sample])], gpu_ns, traffic.width, traffic.height,
 		traffic.policy_known ? static_cast<int>(color) : -1, traffic.policy_known ? static_cast<int>(depth) : -1,
@@ -2049,7 +2058,9 @@ void GSDeviceVK::LogGpuPassTraffic(const FrameResources& resources, u32 sample, 
 		static_cast<unsigned>(traffic.declared_feedback), reasons[static_cast<size_t>(traffic.reason)],
 		traffic.one_barrier_draws, traffic.full_barrier_draws, traffic.full_barrier_subdraws,
 		traffic.color_barrier_calls, traffic.depth_barrier_calls, split_states.data(),
-		traffic.unclassified_split_draws, traffic.unclassified_split_subdraws);
+		traffic.unclassified_split_draws, traffic.unclassified_split_subdraws,
+		traffic.dominant_triangle_bounds.aggregate_hits, traffic.dominant_triangle_bounds.disjoint,
+		traffic.dominant_triangle_bounds.capped);
 }
 
 void GSDeviceVK::ReadGpuScene(u32 index, const std::array<u64, 2>& bounds)

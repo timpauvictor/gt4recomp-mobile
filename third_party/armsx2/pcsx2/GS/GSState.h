@@ -801,6 +801,9 @@ public:
 	};
 
 	PRIM_OVERLAP m_prim_overlap = PRIM_OVERLAP_UNKNOW;
+#ifdef __ANDROID__
+	GSHWDrawConfig::TriangleBoundTraffic m_traffic_triangle_bounds;
+#endif
 	std::vector<size_t> m_drawlist;
 	std::vector<GSVector4i> m_drawlist_bbox;
 

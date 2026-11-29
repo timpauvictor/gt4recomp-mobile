@@ -4,6 +4,10 @@
 #include "GS/GSState.h"
 #include "GS/GSDump.h"
 #include "GS/Renderers/Common/GSFastStencilShadow.h"
+#ifdef __ANDROID__
+#include "GS/Renderers/Vulkan/GSVulkanGPUFrameTiming.h"
+#include <optional>
+#endif
 #include "GS/GSSpriteCover.h"
 #include "GS/GSGL.h"
 #include "GS/GSPerfMon.h"
@@ -4297,6 +4301,9 @@ void GSState::DrawRecordTail(u64 draw_serial)
 	m_quad_check_valid_shuffle = false;
 	m_drawlist.clear();
 	m_drawlist_bbox.clear();
+#ifdef __ANDROID__
+	m_traffic_triangle_bounds = {};
+#endif
 
 	if (GSConfig.ShouldDump(draw_serial, g_perfmon.GetFrame()))
 	{
@@ -6249,6 +6256,17 @@ GSState::PRIM_OVERLAP GSState::GetPrimitiveOverlapDrawlistImpl(bool save_drawlis
 	} saved_tristrip;
 
 	BoundingOct all;
+#ifdef __ANDROID__
+	constexpr size_t MAX_TRAFFIC_CONSTITUENTS = 16;
+	std::optional<std::array<BoundingOct, MAX_TRAFFIC_CONSTITUENTS>> traffic_constituents;
+	size_t traffic_constituent_count = 0;
+	if constexpr (primclass == GS_TRIANGLE_CLASS)
+	{
+		static const bool traffic_requested = GSVulkanGPUFrameTiming::PassTrafficRequested();
+		if (traffic_requested && save_drawlist)
+			traffic_constituents.emplace();
+	}
+#endif
 
 	while (i < count)
 	{
@@ -6622,10 +6640,30 @@ GSState::PRIM_OVERLAP GSState::GetPrimitiveOverlapDrawlistImpl(bool save_drawlis
 
 			if (all.Intersects(bbox))
 			{
+#ifdef __ANDROID__
+				if (traffic_constituents)
+				{
+					++m_traffic_triangle_bounds.aggregate_hits;
+					if (traffic_constituent_count > MAX_TRAFFIC_CONSTITUENTS)
+						++m_traffic_triangle_bounds.capped;
+					else if (std::none_of(traffic_constituents->begin(),
+						traffic_constituents->begin() + traffic_constituent_count,
+						[&bbox](const BoundingOct& constituent) { return constituent.Intersects(bbox); }))
+						++m_traffic_triangle_bounds.disjoint;
+				}
+#endif
 				overlap = PRIM_OVERLAP_YES;
 				break;
 			}
 
+#ifdef __ANDROID__
+			if (traffic_constituents && traffic_constituent_count <= MAX_TRAFFIC_CONSTITUENTS)
+			{
+				if (traffic_constituent_count < MAX_TRAFFIC_CONSTITUENTS)
+					(*traffic_constituents)[traffic_constituent_count] = bbox;
+				++traffic_constituent_count;
+			}
+#endif
 			all = all.Union(bbox);
 			j += skip;
 			skip = 0;
@@ -6657,6 +6695,14 @@ GSState::PRIM_OVERLAP GSState::GetPrimitiveOverlapDrawlistImpl(bool save_drawlis
 		}
 
 		all = bbox;
+#ifdef __ANDROID__
+		if (traffic_constituents)
+		{
+			// The rejected group seeds the next batch and its indices are carried by skip.
+			(*traffic_constituents)[0] = bbox;
+			traffic_constituent_count = 1;
+		}
+#endif
 		i = j;
 	}
 

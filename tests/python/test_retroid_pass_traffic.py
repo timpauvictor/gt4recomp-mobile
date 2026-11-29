@@ -31,6 +31,7 @@ class PassTrafficTest(unittest.TestCase):
         self.assertEqual(feedback["close_reasons"]["target_change"]["estimated_ms_per_frame"], 12)
         self.assertEqual(feedback["feedback_barriers"], {"measured_samples": 0})
         self.assertEqual(feedback["split_draw_states"], {"measured_samples": 0})
+        self.assertEqual(feedback["dominant_triangle_bounds"], {"measured_samples": 0})
 
         counts = (
             " one_barrier_draws=1 full_barrier_draws=2 full_barrier_subdraws=5"
@@ -59,6 +60,16 @@ class PassTrafficTest(unittest.TestCase):
         self.assertEqual(split["states"][0]["extra_subdraw_share"], 1)
         with self.assertRaisesRegex(ValueError, "Invalid split draw totals"):
             analyze([log[0] + counts + states.replace(":1:4 ", ":1:3 ")], [base])
+
+        bounds = " dominant_bound_hits=3 dominant_bound_disjoint=1 dominant_bound_capped=1"
+        report = analyze([log[0] + counts + states + bounds], [base])
+        result = report["cohorts"]["over_60_hz_gpu_budget"]["stages"]["feedback"]["dominant_triangle_bounds"]
+        self.assertEqual(result["sampled_aggregate_hits"], 3)
+        self.assertEqual(result["estimated_disjoint_hits_per_frame"], 4)
+        self.assertEqual(result["estimated_capped_hits_per_frame"], 4)
+        self.assertEqual(result["disjoint_share_of_all_hits"], 0.3333)
+        with self.assertRaisesRegex(ValueError, "Invalid triangle bound counts"):
+            analyze([log[0] + counts + states + bounds.replace("hits=3", "hits=1")], [base])
 
 
 if __name__ == "__main__":

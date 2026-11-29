@@ -1,3 +1,10 @@
+## Retroid dominant triangle overlap bounds (2026-11-29)
+
+In the 2x replay, 11.56% of sampled split boundaries in the dominant
+triangle state on over-budget frames were disjoint at the constituent
+level. That is an estimated 17.36 local opportunities per slow frame.
+The probe kept batching intact. [Device results](journal/2026-11-29.md#retroid-dominant-triangle-overlap-bounds)
+
 ## Retroid Vulkan split draw states (2026-11-29)
 
 One triangle draw state using destination alpha for testing and blending

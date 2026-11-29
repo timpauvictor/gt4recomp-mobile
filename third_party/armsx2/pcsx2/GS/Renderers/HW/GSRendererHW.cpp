@@ -11422,6 +11422,7 @@ __ri void GSRendererHW::DrawPrims(GSTextureCache::Target* rt, GSTextureCache::Ta
 	GSDrawLog::EndDraw(m_conf, static_cast<u8>(m_prim_overlap));
 
 #ifdef __ANDROID__
+	m_conf.traffic_triangle_bounds = m_traffic_triangle_bounds;
 	m_conf.traffic_primitive_class = static_cast<u8>(m_vt.m_primclass);
 	m_conf.traffic_preliminary_overlap = static_cast<u8>(m_prim_overlap);
 #endif
@@ -12807,6 +12808,9 @@ void GSRendererHW::ReplaceVerticesWithSprite(const GSVector4i& unscaled_rect, co
 	m_vt.m_primclass = GS_SPRITE_CLASS;
 
 	m_drawlist.clear();
+#ifdef __ANDROID__
+	m_traffic_triangle_bounds = {};
+#endif
 	m_prim_overlap = PRIM_OVERLAP_NO;
 }
 

@@ -15,6 +15,16 @@ BARRIER_FIELDS = ("one_barrier_draws", "full_barrier_draws", "full_barrier_subdr
                   "color_barrier_calls", "depth_barrier_calls")
 PRIMITIVE_CLASSES = {0: "point", 1: "line", 2: "triangle", 3: "sprite", 7: "invalid"}
 PRELIMINARY_OVERLAPS = ("unknown", "yes", "no")
+TRIANGLE_BOUND_FIELDS = ("dominant_bound_hits", "dominant_bound_disjoint", "dominant_bound_capped")
+
+
+def read_triangle_bounds(fields):
+    if not any(key in fields for key in TRIANGLE_BOUND_FIELDS):
+        return None
+    hits, disjoint, capped = (int(fields[key]) for key in TRIANGLE_BOUND_FIELDS)
+    if min(hits, disjoint, capped) < 0 or disjoint + capped > hits:
+        raise ValueError(f"Invalid triangle bound counts in frame {fields['frame']}")
+    return hits, disjoint, capped
 
 
 def read_split_states(fields, barriers):
@@ -73,9 +83,29 @@ def read_samples(lines):
             "close": fields["close"],
             "barriers": barriers,
             "split_states": read_split_states(fields, barriers),
+            "triangle_bounds": read_triangle_bounds(fields),
             **{policy: int(fields[policy]) for policy in POLICY_FIELDS},
         })
     return submissions
+
+
+def summarize_triangle_bounds(operations, ratio):
+    measured = [item["triangle_bounds"] for item in operations if item["triangle_bounds"] is not None]
+    result = {"measured_samples": len(measured)}
+    if len(measured) != len(operations):
+        return result
+
+    hits, disjoint, capped = map(sum, zip(*measured))
+    result.update({
+        "sampled_aggregate_hits": hits,
+        "sampled_disjoint_hits": disjoint,
+        "sampled_capped_hits": capped,
+        "estimated_aggregate_hits_per_frame": round(hits * ratio, 3),
+        "estimated_disjoint_hits_per_frame": round(disjoint * ratio, 3),
+        "estimated_capped_hits_per_frame": round(capped * ratio, 3),
+        "disjoint_share_of_all_hits": round(disjoint / hits, 4) if hits else None,
+    })
+    return result
 
 
 def summarize_split_states(operations, ratio):
@@ -209,6 +239,7 @@ def analyze(lines, frame_rows):
                 },
                 "feedback_barriers": summarize_barriers(operations, ratio),
                 "split_draw_states": summarize_split_states(operations, ratio),
+                "dominant_triangle_bounds": summarize_triangle_bounds(operations, ratio),
             }
         cohorts[name] = {"frames": len(frames), "stages": stages}
     return {"coverage": dict(counts), "cohorts": cohorts}

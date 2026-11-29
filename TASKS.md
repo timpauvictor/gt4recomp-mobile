@@ -4043,3 +4043,9 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Branch:** `task/220-retroid-split-draw-states`, based on TASK-219.
 - **Acceptance:** Attribute sampled split subdraws by blend state, GS primitive class and preliminary overlap on the 2x replay.
 - **Result:** The 2x replay attributed 64.2% of over-budget feedback extra subdraws to triangles using destination alpha for testing and blending. No overlap-safe batching change was established by this capture.
+
+### TASK-221 — Retroid dominant triangle overlap bounds (2026-11-29)
+
+- **Branch:** `task/221-retroid-triangle-bounds`, based on TASK-220.
+- **Acceptance:** Count cohort-level aggregate intersections, constituent-disjoint intersections and capped cases in the 2x replay without changing batching.
+- **Result:** The 2x replay joined 3,386 frames. In the over-budget cohort, 11.56% of sampled dominant triangle splits (1,551 of 13,415) were disjoint at the existing boundaries, with none capped. Batching stayed unchanged.
