@@ -6,6 +6,42 @@
 #include <cstdio>
 #include <cstring>
 
+namespace {
+
+bool CheckQueueTiming() {
+  gt4gs::QueueSource queue("SCUS-97328", true);
+  const std::array<std::uint8_t, 16> packet{};
+  queue.PushGif(1, packet.data(), packet.size());
+  const std::uint64_t request = queue.PushReadFifoNoWait(1);
+  queue.PushVsync(false);
+  if (request == 0 || queue.TakeTimingWindow(2)) return false;
+
+  gt4gs::Record record;
+  if (queue.Next(record, nullptr) != gt4gs::Source::NextResult::Record) return false;
+  queue.Release();
+  if (queue.Next(record, nullptr) != gt4gs::Source::NextResult::Record ||
+      record.type != static_cast<std::uint16_t>(gs_stream::RecordType::read_fifo)) return false;
+  queue.CompleteReadback(request, packet.size(), gs_stream::kReadbackOk);
+  queue.Release();
+
+  const auto timing = queue.TakeTimingWindow(1);
+  if (!timing || timing->first_vsync != 1 || timing->last_vsync != 1 ||
+      timing->peak_queued_bytes != sizeof(gs_stream::GifPayload) + packet.size() +
+                                      sizeof(gs_stream::ReadFifoPayload) + sizeof(gs_stream::VsyncPayload) ||
+      timing->gif_build.count != 1 || timing->gif_enqueue.count != 1 ||
+      timing->async_readback_reply.count != 1 || timing->capacity_wait.count != 0 ||
+      timing->vsync_wait.count != 0 || timing->readback_wait.count != 0 || timing->consumer_idle.count != 0) {
+    return false;
+  }
+
+  queue.PushVsync(true);
+  const auto next = queue.TakeTimingWindow(1);
+  return next && next->first_vsync == 2 && next->last_vsync == 2 && next->gif_build.count == 0 &&
+         next->async_readback_reply.count == 0;
+}
+
+}  // namespace
+
 int main() {
   using gt4gs::Record;
   using gt4gs::Source;
@@ -48,5 +84,9 @@ int main() {
     std::fputs("Queue did not end after draining the shutdown record\n", stderr);
     return 1;
   }
-  std::puts("GIF queue payload, ownership, sequence, and shutdown passed");
+  if (queue.TakeTimingWindow(1) || !CheckQueueTiming()) {
+    std::fputs("Queue timing opt-in, counters, or window reset failed\n", stderr);
+    return 1;
+  }
+  std::puts("GIF queue payload, ownership, sequence, shutdown, and timing passed");
 }

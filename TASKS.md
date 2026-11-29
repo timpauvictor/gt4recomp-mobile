@@ -3956,3 +3956,9 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 
 - **State:** Candidate built on `task/203-retroid-gif-single-copy`. Host queue fixture passed. On-device comparison pending.
 - **Acceptance:** Preserve the GIF record bytes and order. Compare the same Retroid replay at 2x against the marked dev baseline, with graphics and power settings fixed.
+
+### TASK-206 — Retroid graphics queue timing (2026-11-29)
+
+- **Branch:** `task/206-retroid-gs-drain`, based on the TASK-203 single-copy renderer.
+- **Acceptance:** Reproduce the GT4-dev replay at 2× Vulkan and separate GIF packet preparation and enqueue overhead from queue-capacity, VSync, and readback waits. Keep the producer/consumer behavior and renderer settings fixed.
+- **State:** Opt-in diagnostics verified in host and Retroid queue fixtures and a 20-second 2x Vulkan replay.

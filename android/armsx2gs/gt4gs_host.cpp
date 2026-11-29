@@ -59,6 +59,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cinttypes>
 #include <condition_variable>
 #include <cstdio>
 #include <cstring>
@@ -128,6 +129,20 @@ void LogLine(const char *format, ...) {
   std::fprintf(stderr, "\n");
   std::fflush(stderr);
   va_end(args);
+}
+
+void LogQueueTiming(const QueueSource::TimingWindow &timing) {
+  const auto tuple = [](const QueueSource::DurationSamples &samples) {
+    return std::to_string(samples.count) + "," + std::to_string(samples.total_ns) + "," +
+           std::to_string(samples.max_ns);
+  };
+  LogLine("queue timing vsync=%" PRIu64 "-%" PRIu64 " peak_bytes=%zu "
+          "samples=count,total_ns,max_ns gif_build=%s gif_enqueue=%s capacity_wait=%s vsync_wait=%s "
+          "readback_wait=%s async_readback_reply=%s consumer_idle=%s",
+          timing.first_vsync, timing.last_vsync, timing.peak_queued_bytes,
+          tuple(timing.gif_build).c_str(), tuple(timing.gif_enqueue).c_str(), tuple(timing.capacity_wait).c_str(),
+          tuple(timing.vsync_wait).c_str(), tuple(timing.readback_wait).c_str(),
+          tuple(timing.async_readback_reply).c_str(), tuple(timing.consumer_idle).c_str());
 }
 
 // Copies every key of the sections PCSX2's GS reads from `path` into the in-memory settings layer. The Windows
@@ -729,7 +744,9 @@ int gt4gs_start(const Gt4gsStartInfo *info) {
     default: s_renderer_name = "OpenGL ES"; break;
   }
 
-  s_source = std::make_unique<QueueSource>(s_serial);
+  const bool queue_timing = s_settings.GetBoolValue("GT4GS", "QueueTiming", false);
+  s_source = std::make_unique<QueueSource>(s_serial, queue_timing);
+  if (queue_timing) LogLine("queue timing enabled (60 posted VSyncs per report)");
   SetStream(s_source.get(), s_renderer_name.c_str(), kVersion);
 
   gt4gs::host::SetNativeWindow(info->native_window, info->surface_width, info->surface_height);
@@ -799,6 +816,7 @@ void gt4gs_privileged(uint32_t address, uint64_t value) {
 void gt4gs_vsync(int odd_field) {
   if (s_source == nullptr) return;
   s_source->PushVsync(odd_field != 0);
+  if (const auto timing = s_source->TakeTimingWindow()) LogQueueTiming(*timing);
 }
 
 int gt4gs_read_fifo(void *data, uint32_t qwords) {

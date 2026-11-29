@@ -12,10 +12,12 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -67,7 +69,26 @@ class QueueSource final : public Source {
   static constexpr std::size_t kResponseCapacity = 4u * 1024u * 1024u + 64u * 1024u;
   static constexpr std::uint32_t kReadbackTimeoutMs = 5000;
 
-  explicit QueueSource(std::string serial);
+  struct DurationSamples {
+    std::uint64_t count = 0;
+    std::uint64_t total_ns = 0;
+    std::uint64_t max_ns = 0;
+  };
+
+  struct TimingWindow {
+    std::uint64_t first_vsync = 0;
+    std::uint64_t last_vsync = 0;
+    std::size_t peak_queued_bytes = 0;
+    DurationSamples gif_build;
+    DurationSamples gif_enqueue;
+    DurationSamples capacity_wait;
+    DurationSamples vsync_wait;
+    DurationSamples readback_wait;
+    DurationSamples async_readback_reply;
+    DurationSamples consumer_idle;
+  };
+
+  explicit QueueSource(std::string serial, bool timing_enabled = false);
   ~QueueSource() override;
 
   QueueSource(const QueueSource &) = delete;
@@ -98,21 +119,28 @@ class QueueSource final : public Source {
   void SetStateBits(std::uint32_t bits) override { state_bits_.store(bits, std::memory_order_relaxed); }
 
   std::uint32_t state_bits() const { return state_bits_.load(std::memory_order_relaxed); }
+  std::optional<TimingWindow> TakeTimingWindow(std::uint64_t min_vsyncs = 60);
 
  private:
+  using Clock = std::chrono::steady_clock;
+
   struct Job {
     std::uint16_t type = 0;
     std::uint16_t flags = 0;
     std::uint32_t payload_bytes = 0;
     std::uint64_t sequence = 0;
+    Clock::time_point async_readback_start{};
     std::vector<std::uint8_t> payload;
   };
 
-  bool Push(std::uint16_t type, std::uint16_t flags, const void *payload, std::uint32_t bytes);
-  bool Enqueue(Job &&job);
+  static void AddSample(DurationSamples &samples, Clock::duration duration);
+  bool Push(std::uint16_t type, std::uint16_t flags, const void *payload, std::uint32_t bytes,
+            bool async_readback = false);
+  bool Enqueue(Job &&job, std::optional<Clock::duration> gif_build_time = std::nullopt);
 
   std::string serial_;
   std::string error_;
+  const bool timing_enabled_;
 
   mutable std::mutex mutex_;
   std::condition_variable data_ready_;
@@ -122,6 +150,7 @@ class QueueSource final : public Source {
 
   std::deque<Job> queue_;
   std::size_t queued_bytes_ = 0;
+  TimingWindow timing_;  // guarded by mutex_
   std::uint64_t sequence_ = 0;
   bool end_of_stream_ = false;
   bool exited_ = false;

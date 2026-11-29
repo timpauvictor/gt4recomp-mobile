@@ -1,3 +1,10 @@
+## Retroid graphics queue timing (2026-11-29)
+
+The single-copy Android renderer now emits opt-in transport timing windows.
+Use them to separate packet overhead, queue saturation and in-flight VSync
+waits before choosing the next change. See the
+[device journal](journal/2026-11-29.md#retroid-graphics-queue-timing).
+
 ## Retroid GIF queue candidate (2026-11-29)
 
 - The Android GS queue eliminates a duplicate GIF payload allocation and
