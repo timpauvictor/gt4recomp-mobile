@@ -9,6 +9,7 @@
 #include "GS/GSPerfMon.h"
 #include "GS/GSUtil.h"
 #include "GS/Renderers/Vulkan/GSDeviceVK.h"
+#include "GS/Renderers/Vulkan/GSVulkanWaitTiming.h"
 #include "GS/Renderers/Vulkan/GSLsfg.h"
 #include "GS/Renderers/Vulkan/VKBuilders.h"
 #include "GS/Renderers/Vulkan/VKShaderCache.h"
@@ -1954,7 +1955,9 @@ void GSDeviceVK::ReportDeviceFault()
 void GSDeviceVK::WaitForCommandBufferCompletion(u32 index)
 {
 	// Wait for this command buffer to be completed.
-	const VkResult res = vkWaitForFences(m_device, 1, &m_frame_resources[index].fence, VK_TRUE, UINT64_MAX);
+	const VkResult res = GSVulkanWaitTiming::Measure("fence_frame", [&] {
+		return vkWaitForFences(m_device, 1, &m_frame_resources[index].fence, VK_TRUE, UINT64_MAX);
+	});
 	if (res != VK_SUCCESS)
 	{
 		LOG_VULKAN_ERROR(res, "vkWaitForFences failed: ");
@@ -2097,7 +2100,9 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 	// on the write-combined road -- each of these six calls returns on a compare.
 	FlushStreamRingWrites();
 
-	res = vkQueueSubmit(m_graphics_queue, 1, &submit_info, resources.fence);
+	res = GSVulkanWaitTiming::Measure("submit_graphics", [&] {
+		return vkQueueSubmit(m_graphics_queue, 1, &submit_info, resources.fence);
+	});
 	if (res != VK_SUCCESS)
 	{
 		LOG_VULKAN_ERROR(res, "vkQueueSubmit failed: ");
@@ -2137,7 +2142,9 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 
 		const bool stats = VKSwapChain::IsPresentStatsEnabled();
 		const Common::Timer::Value t_present_start = stats ? Common::Timer::GetCurrentValue() : 0;
-		res = vkQueuePresentKHR(m_present_queue, &present_info);
+		res = GSVulkanWaitTiming::Measure("present", [&] {
+			return vkQueuePresentKHR(m_present_queue, &present_info);
+		});
 		if (stats)
 		{
 			const double present_elapsed_ms =
@@ -2803,7 +2810,9 @@ void GSDeviceVK::WaitForSpinCompletion(u32 index)
 	if (!resources.in_progress)
 		return;
 
-	const VkResult res = vkWaitForFences(m_device, 1, &resources.fence, VK_TRUE, UINT64_MAX);
+	const VkResult res = GSVulkanWaitTiming::Measure("fence_spin", [&] {
+		return vkWaitForFences(m_device, 1, &resources.fence, VK_TRUE, UINT64_MAX);
+	});
 	if (res != VK_SUCCESS)
 	{
 		LOG_VULKAN_ERROR(res, "vkWaitForFences failed: ");
@@ -2910,7 +2919,9 @@ void GSDeviceVK::SubmitSpinCommand(u32 index, u32 cycles)
 		submit_info.pWaitSemaphores = &resources.semaphore;
 		submit_info.pWaitDstStageMask = sema_waits;
 	}
-	vkQueueSubmit(m_spin_queue, 1, &submit_info, resources.fence);
+	GSVulkanWaitTiming::Measure("submit_spin", [&] {
+		return vkQueueSubmit(m_spin_queue, 1, &submit_info, resources.fence);
+	});
 	resources.in_progress = true;
 	resources.cycles = cycles;
 }

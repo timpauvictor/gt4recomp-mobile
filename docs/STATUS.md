@@ -1,3 +1,10 @@
+## Retroid Vulkan wait timing (2026-11-29)
+
+The Android Vulkan renderer can log monotonic host-call spans for fences,
+image acquisition, queue submits and present. The replay analyzer compares
+those spans with Android's actual presentation intervals. See the
+[device journal](journal/2026-11-29.md#retroid-vulkan-wait-timing).
+
 ## Retroid graphics queue timing (2026-11-29)
 
 The single-copy Android renderer now emits opt-in transport timing windows.

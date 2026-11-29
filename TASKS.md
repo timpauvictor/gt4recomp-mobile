@@ -3962,3 +3962,9 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Branch:** `task/206-retroid-gs-drain`, based on the TASK-203 single-copy renderer.
 - **Acceptance:** Reproduce the GT4-dev replay at 2× Vulkan and separate GIF packet preparation and enqueue overhead from queue-capacity, VSync, and readback waits. Keep the producer/consumer behavior and renderer settings fixed.
 - **State:** Opt-in diagnostics verified in host and Retroid queue fixtures and a 20-second 2x Vulkan replay.
+
+### TASK-207 — Retroid Vulkan wait timing (2026-11-29)
+
+- **Branch:** `task/207-retroid-vulkan-waits`, based on TASK-206.
+- **Acceptance:** Trace Vulkan waits during a 60-second GT4-dev replay at 2x Vulkan and compare the timestamps with SurfaceFlinger presentation intervals. Keep Vulkan call arguments and behavior fixed.
+- **State:** Verified on device with a 60-second 2x Vulkan replay, local and archive analysis fixtures, and Android renderer build.
