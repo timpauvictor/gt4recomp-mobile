@@ -17,6 +17,23 @@ Where things are:
 | The app icons (from the PC art) | `android/tools/make_icons.py` |
 | Emulator procedure | `docs/ANDROID-EMULATOR.md` |
 
+## Retroid replay smoke test
+
+Run from the checkout with Python 3.10+, ADB, and ImageMagick 7. Use the installed
+GT4Recomp APK with the English UI, a 1334×750 landscape display, and at least one
+saved game replay. Close any open GT4Recomp game session first.
+
+```sh
+python3 android/tools/start_replay.py --serial <adb-serial>
+```
+
+The default reference directory is `private/retroid-evidence/replay-navigation/`.
+It holds the PNGs from the supervised pass, which stay local. Use `--references`
+to point to another directory with the same checkpoint filenames. Use
+`--magick` if the ImageMagick executable is outside PATH. Each run saves a log
+and screenshots under `private/retroid-evidence/replay-runs/`. A successful
+run leaves the first replay playing with the current launcher settings.
+
 ## Toolchain (exact versions)
 
 | Piece | Version | Where |

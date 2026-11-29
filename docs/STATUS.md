@@ -1,3 +1,9 @@
+## Retroid Pocket 4 Pro replay harness (2026-11-29)
+
+- The Android host runner opens the first Replay Theater entry over ADB and
+  checks that playback is advancing. See [setup](../android/README.md#retroid-replay-smoke-test)
+  and the [device journal](journal/2026-11-29.md#automated-replay-smoke-test).
+
 ## Round 12: the virtual pad's wide buttons use the view width (2026-11-07)
 
 - **Cause:** `docs/CONTROLS.md` defines an element's `width` as a fraction of the screen width and the launcher editor
