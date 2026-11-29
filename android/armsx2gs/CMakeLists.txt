@@ -47,7 +47,7 @@ target_link_options(gt4gs PRIVATE -Wl,-z,max-page-size=16384 -Wl,-z,common-page-
 
 # TASK-186 round 7: the Auto API unit test (six GPU strings through ARMSX2's own decision). Built on request and run on
 # the device; never packaged in the APK.
-option(GT4GS_BUILD_TESTS "Build the Auto API and queue fixtures" OFF)
+option(GT4GS_BUILD_TESTS "Build the Android GS fixtures" OFF)
 if(GT4GS_BUILD_TESTS)
     add_executable(gt4gs_auto_test tests/gt4gs_auto_test.cpp)
     target_link_libraries(gt4gs_auto_test PRIVATE PCSX2_FLAGS -Wl,--start-group PCSX2 -Wl,--end-group android log)
@@ -58,4 +58,15 @@ if(GT4GS_BUILD_TESTS)
     # Keep the fixture's RELRO range backed by load segments on older 4 KiB Android linkers.
     target_link_options(gt4gs_queue_test PRIVATE -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384
         -Wl,-z,separate-loadable-segments)
+    add_executable(gt4gs_vertex_self_copy_test tests/gt4gs_vertex_self_copy_test.cpp)
+    target_compile_features(gt4gs_vertex_self_copy_test PRIVATE cxx_std_20)
+    target_include_directories(gt4gs_vertex_self_copy_test PRIVATE
+        "${ARMSX2_ROOT}"
+        "${ARMSX2_ROOT}/pcsx2"
+        "${ARMSX2_ROOT}/3rdparty/fmt/include"
+        "${CMAKE_BINARY_DIR}/common/include")
+    # This header-only fixture runs from adb shell on the Retroid. Use the NDK's
+    # standalone 4 KiB segment layout and keep the app's JNI startup out of it.
+    target_link_options(gt4gs_vertex_self_copy_test PRIVATE -Wl,--rosegment
+        -Wl,-z,max-page-size=4096 -Wl,-z,common-page-size=4096)
 endif()

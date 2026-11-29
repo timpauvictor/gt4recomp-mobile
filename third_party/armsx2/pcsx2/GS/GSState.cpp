@@ -2612,8 +2612,40 @@ void GSState::KickPackedBatchKernel(const GIFPackedReg* RESTRICT r, u32 count)
 		// VertexKickCursor::Store does it.
 		u32 acc_state = GSVertexKickKernel::kAccEmpty;
 		GSVector4i native_acc_rect = GSVector4i::zero();
-		const GSVector4i acc_rect = GSVertexKickKernel::RunChunk<prim, layout>(r + k * stride, chunk,
-			m_vertex, m_index, m_kick_side_xyp, m_kick_side_meta, inv, &acc_state, &native_acc_rect);
+		const auto run_chunk = [&]<bool skip_self_copy>() {
+			return GSVertexKickKernel::RunChunk<prim, layout, skip_self_copy>(r + k * stride, chunk,
+				m_vertex, m_index, m_kick_side_xyp, m_kick_side_meta, inv, &acc_state, &native_acc_rect);
+		};
+		GSVector4i acc_rect;
+#if defined(__ANDROID__) && defined(ARCH_ARM64)
+		if constexpr (prim == GS_TRIANGLESTRIP && layout == GSVertexKernels::PackedLayout::TripleXYZF2)
+		{
+			static const bool enabled = [] {
+				const char* value = std::getenv("GT4_GS_VERTEX_SKIP_SELF_COPY");
+				return value && value[0] == '1' && value[1] == '\0';
+			}();
+			if (enabled)
+			{
+				acc_rect = run_chunk.template operator()<true>();
+				// Pass one already wrote the first vertex to tail0, so every
+				// executed chunk omits at least that first self-copy.
+				[[maybe_unused]] static const bool reported = [] {
+					const char* value = std::getenv("GT4_GS_PARITY_REPLAY");
+					if (value && value[0] == '1' && value[1] == '\0')
+						Console.WriteLn("GT4 packed triangle strip skipped a vertex self-copy");
+					return true;
+				}();
+			}
+			else
+			{
+				acc_rect = run_chunk.template operator()<false>();
+			}
+		}
+		else
+#endif
+		{
+			acc_rect = run_chunk.template operator()<false>();
+		}
 
 		if (acc_state != GSVertexKickKernel::kAccEmpty)
 		{

@@ -4091,3 +4091,9 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Branch:** `task/228-retroid-renderer-stack-profile`, based on TASK-227.
 - **Acceptance:** Sample renderer CPU stacks on the 2x replay and compare exact acquire-to-submit windows for regular and long gaps.
 - **Result:** 2,582 samples joined across 2,942 windows. The renderer library contributed most extra samples per slow interval. Packed triangle-strip vertex processing was the largest named increase.
+
+### TASK-229 — Retroid packed triangle-strip self-copy (2026-11-29)
+
+- **Branch:** `task/229-retroid-vertex-self-copy`, based on TASK-228.
+- **Acceptance:** Check ARM64 vertex state and fixed-frame parity, then compare probe-free 2x pacing in an A/B/A.
+- **Result:** All 2,304 kernel cases and 34 pixel hashes matched. Live long display gaps were 91, 78 and 81, with no established repeatable improvement. The switch remains off by default.

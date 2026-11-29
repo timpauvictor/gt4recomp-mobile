@@ -449,7 +449,7 @@ namespace GSVertexKickKernel
 	//     needed.
 	// Every vertex of the chunk is consumed; the caller advances by `count`.
 	// ------------------------------------------------------------------------
-	template <u32 prim, GSVertexKernels::PackedLayout layout>
+	template <u32 prim, GSVertexKernels::PackedLayout layout, bool skip_self_copy = false>
 	__noinline GSVector4i RunChunk(const GIFPackedReg* RESTRICT rin, u32 count,
 		GSBackQueue::VertexBuff* RESTRICT vertex_buf, GSBackQueue::IndexBuff* RESTRICT index_buf,
 		u64* RESTRICT side_xyp, u64* RESTRICT side_meta, const Invariants& inv, u32* RESTRICT acc_state_out,
@@ -543,9 +543,19 @@ namespace GSVertexKickKernel
 			// nothing indexes, but which the per-vertex kick would have written. The live tail
 			// never runs ahead of the provisional cursor, so the destination is at
 			// or below the source and a later vertex's source is never written
-			// over; when they coincide (an unbroken run of accepts, or any chunk
-			// with no compaction in it) this is a self-copy the store buffer eats.
-			vbuff[tail] = *prov++;
+			// over. The experiment can omit a self-copy when the provisional
+			// vertex is already at the live tail. The cursor must still advance.
+			if constexpr (skip_self_copy)
+			{
+				GSVertex* const destination = vbuff + tail;
+				if (destination != prov)
+					*destination = *prov;
+				++prov;
+			}
+			else
+			{
+				vbuff[tail] = *prov++;
+			}
 
 			tail++;
 			if ((tail - head) < n)

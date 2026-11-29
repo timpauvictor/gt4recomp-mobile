@@ -1,3 +1,10 @@
+## Retroid packed triangle-strip self-copy (2026-11-29)
+
+The opt-in ARM64 candidate matched all 34 captured frames and passed
+2,304 exact kernel cases on the device. The 2x pacing comparison recorded
+91, 78 and 81 long display gaps with the switch off, on and off again.
+The small gain is unconfirmed. [Candidate and results](journal/2026-11-29.md#retroid-packed-triangle-strip-self-copy)
+
 ## Retroid renderer CPU stack profile (2026-11-29)
 
 Simpleperf joined 2,582 renderer samples to exact 2x replay windows.
