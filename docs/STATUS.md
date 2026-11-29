@@ -1,3 +1,10 @@
+## Retroid GS dump capture for frame parity (2026-11-29)
+
+The private Android renderer captured a checked GS dump during the
+2x replay. It contains the frozen GS state and 34 VSync packets. Matching
+pixels still requires an on-device dump playback path.
+[Capture procedure and result](journal/2026-11-29.md#retroid-gs-dump-capture-for-frame-parity)
+
 ## Retroid ordinary render-pass states (2026-11-29)
 
 Same-target feedback changes closed ordinary passes accounting for

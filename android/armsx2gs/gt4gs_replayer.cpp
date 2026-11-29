@@ -12,6 +12,7 @@
 
 #include "GS.h"
 #include "GS/GS.h"
+#include "GS/GSDumpBundle.h"
 #include "GSDumpReplayer.h"
 #include "Gif_Unit.h"
 #include "Host.h"
@@ -25,9 +26,11 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
+#include <unistd.h>
 
 #include "gt4gs_host.h"
 #include "gt4gs_hud.h"
@@ -49,6 +52,8 @@ constexpr u32 kCsr = 0x1000;
 constexpr u32 kImr = 0x1010;
 constexpr u32 kCsrFieldBit = 0x2000;
 constexpr u32 kStatsEveryVsyncs = 300;
+constexpr u32 kParityDumpPollVsyncs = 15;
+constexpr u32 kParityDumpFrames = 30;
 constexpr u32 kTransferRegisterFirst = 0x50;  // BITBLTBUF
 constexpr u32 kTransferRegisterLast = 0x52;   // TRXREG
 constexpr u64 kDisplayAspectGame = 0;
@@ -71,6 +76,7 @@ std::vector<u8> s_gif_parts;
 u8 s_gif_parts_path = 0;
 std::vector<u8> s_readback_buffer;
 std::vector<u32> s_snapshot_pixels;
+std::string s_parity_dump_request;
 
 // GIF tag scanner per path: follows PACKED/REGLIST/IMAGE tags across records and copies A+D writes to BITBLTBUF,
 // TRXPOS and TRXREG (0x50-0x52) into vif1.transfer_registers, as Gif_HandlerAD does on the EE side. Only the
@@ -261,6 +267,25 @@ bool DoPriv(const Record &record) {
   return true;
 }
 
+void PollParityDumpRequest() {
+  if (s_parity_dump_request.empty() || s_frame % kParityDumpPollVsyncs != 0 ||
+      unlink(s_parity_dump_request.c_str()) != 0)
+    return;
+
+  s_parity_dump_request.clear();
+  const u64 trigger_frame = s_frame;
+  MTGS::RunOnGSThread([trigger_frame]() {
+    const std::string base = GSGetBaseSnapshotFilename();
+    if (GSIsDumpRecording() || !GSQueueSnapshot(base + ".png", kParityDumpFrames)) {
+      Console.Warning("(gt4gs) parity dump request refused at stream VSync %llu",
+                      static_cast<unsigned long long>(trigger_frame));
+      return;
+    }
+    Console.WriteLn("(gt4gs) parity dump queued after stream VSync %llu: %s",
+                    static_cast<unsigned long long>(trigger_frame), GSDumpBundle::ZipPath(base).c_str());
+  });
+}
+
 bool DoVsync(const Record &record) {
   proto::VsyncPayload vsync;
   if (record.payload_bytes < sizeof(vsync)) return false;
@@ -277,6 +302,7 @@ bool DoVsync(const Record &record) {
     QueueSource *source = s_source;
     MTGS::RunOnGSThread([source]() { source->CompleteVsync(); });
   }
+  PollParityDumpRequest();
   VMManager::Internal::VSyncOnCPUThread();
   Host::PumpMessagesOnCPUThread();
   if (s_source != nullptr && (s_frame % kStatsEveryVsyncs) == 0) PostStats();
@@ -442,6 +468,10 @@ bool Process(const Record &record) {
 
 void Start() {
   s_started = true;
+  s_parity_dump_request.clear();
+  const char *const parity_dump = std::getenv("GT4_GS_PARITY_DUMP");
+  if (parity_dump && std::strcmp(parity_dump, "1") == 0)
+    s_parity_dump_request = std::string(host::DataRoot()) + "/gt4-parity-dump.request";
   HardReset();
   SetDisplayAspect(kDisplayAspectGame);
   Console.WriteLn("(gt4gs) stream started (renderer %s)", s_renderer_name.c_str());

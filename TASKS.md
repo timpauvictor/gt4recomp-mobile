@@ -4055,3 +4055,9 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Branch:** `task/222-retroid-ordinary-pass-states`, based on TASK-221.
 - **Acceptance:** Attribute ordinary draw states, input indices, and whole-pass time by GPU cohort and close reason in the 2x replay.
 - **Result:** On 3,403 joined 2x replay frames, ordinary passes closed by a same-target feedback change account for 2.05 ms of the 2.21 ms ordinary-pass increase on over-budget frames. Draw-state counts and timing point to more passes, with no single measured shader cost isolated.
+
+### TASK-223 — Retroid GS dump capture for frame parity (2026-11-29)
+
+- **Branch:** `task/223-retroid-gs-parity-capture`, based on TASK-222.
+- **Acceptance:** Trigger a bounded on-device GS dump during the 2x replay and verify the bundle is usable as fixed-input evidence for a subsequent matching-frame renderer comparison.
+- **Result:** Verified a live 2x Laguna Seca GS dump with frozen state and 34 VSync packets. Same-input Android replay and pixel comparison remain open.
