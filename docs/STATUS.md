@@ -1,3 +1,10 @@
+## Retroid graphics handoff and measurement overhead (2026-11-29)
+
+Disabling periodic ADB sampling improved the two-frame 2x Vulkan replay
+from roughly 270 to 88 display gaps above 20 ms per minute. The Vulkan
+trace also exposes time spent before enqueue and between presents.
+See the [investigation](journal/2026-11-29.md#retroid-timing-before-android-frame-handoff).
+
 ## Retroid frames-in-flight A/B (2026-11-29)
 
 Two and three outstanding transport frames gave nearly identical display

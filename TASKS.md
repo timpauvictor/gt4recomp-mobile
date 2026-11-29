@@ -3985,3 +3985,9 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Branch:** `task/210-retroid-flight-depth`, based on TASK-209.
 - **Acceptance:** Compare the existing two-frame transport limit with an opt-in three-frame limit in the same 2x Vulkan APK. Check replay pacing, audio underruns, game speed, and queue-to-present time. Keep two as the fallback.
 - **Result:** Device A/B completed. Display p95 was 33.32 ms in both runs; retain two as the default.
+
+### TASK-211 — Locate the Retroid's uneven Android frame handoff (2026-11-29)
+
+- **Branch:** `task/211-retroid-handoff-timing`, based on TASK-210.
+- **Acceptance:** Identify measured graphics and Vulkan contributors before Android buffer delivery. Contrast replay runs with and without the tracing and periodic telemetry to bound observer overhead.
+- **Result:** Device comparison identifies the periodic ADB sampler as the largest capture cost and reproduces Vulkan pre-enqueue delays with the sampler off.
