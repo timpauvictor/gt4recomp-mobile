@@ -50,37 +50,155 @@ run leaves the first replay playing with the current launcher settings.
 
 ### Reusable GPU replay and analysis
 
-On a POSIX host, use the timed GT4-dev runner from `task/205-retroid-telemetry` or the
-existing lab copy with the device's replay template set. Pass its
-`start_replay.py` path to the capture helper. The Android build needs the
-probe for the selected mode (`frame`, `stage`, `scene`, `renderpass`, or
-`traffic`). Use `--references` and `--magick` for alternate template
-and ImageMagick paths.
+The smoke test above uses this checkout's navigation-only script. For a
+benchmark, use the separate `start_replay.py` from
+`task/205-retroid-telemetry` or the prepared lab copy. The timed script's
+`--help` lists `--target`, `--capture-seconds` and `--display-timing`.
+`--replay-runner` takes the **path to that Python file**, which the capture
+helper launches with its own Python interpreter.
+
+#### Find the timed runner
+
+Run from the main checkout on the lab host:
 
 ```sh
-python3 android/tools/capture_gpu_replay.py --restart --serial DEVICE \
-  --mode traffic --replay-runner /path/to/timed/start_replay.py \
-  --trace-processor /path/to/trace_processor
+lab=$(cat /tmp/retroid-drain-harness-path)
+runner="$lab/android/tools/start_replay.py"
+test -f "$runner" && python3 "$runner" --help
 ```
 
-Omit `--restart` if GT4-dev is already closed. Pass `--seconds` to change
-the 60-second measurement. The helper starts detached Perfetto before the
-game surface exists, saves the raw trace and GPU log in the run folder,
-and restores the original device debug settings. It leaves the periodic
-ADB sampler off. If a connection prevents restoration, keep the
-`.gpu-debug.env.backup` in the output folder for recovery. The timed
-runner supplies the replay navigation and evidence retention.
-
-To reanalyze an existing run without touching the device:
+The lab copy includes both private screenshot reference sets and the archive
+configuration. If the pointer or copy is gone, extract the complete tools
+directory and copy the local reference sets into the extracted tree. This
+keeps the current branch and worktree intact.
 
 ```sh
-python3 android/tools/analyze_gpu_capture.py /path/to/run \
-  --trace-processor /path/to/trace_processor
+lab=$(mktemp -d /tmp/retroid-timed-runner.XXXXXX)
+git archive task/205-retroid-telemetry android/tools | tar -x -C "$lab"
+mkdir -p "$lab/private/retroid-evidence"
+cp -a private/retroid-evidence/replay-navigation \
+      private/retroid-evidence/replay-navigation-dev \
+      "$lab/private/retroid-evidence/"
+if test -f private/retroid-evidence/archive-dir.txt; then
+  cp private/retroid-evidence/archive-dir.txt "$lab/private/retroid-evidence/"
+fi
+runner="$lab/android/tools/start_replay.py"
+python3 "$runner" --help
 ```
 
-The analyzer verifies scheduler coverage and checks for buffer loss
-before creating the CSVs and JSON reports corresponding to the
-instrumentation in the log.
+Use `fork/task/205-retroid-telemetry` if only the remote-tracking ref exists.
+Both screenshot sets are needed because the dev runner falls back to shared
+templates for some checkpoints. They are private and kept outside Git.
+
+#### Run the benchmark
+
+Use `adb devices` to identify the Retroid. Set `serial` to its serial and
+`magick` to the ImageMagick 7 executable. On the lab host that binary is
+`/nix/store/0qdxkid681vmg63xsyc6y1pnpffbrxg5-imagemagick-7.1.2-35/bin/magick`.
+Use the installed GT4-dev package `io.github.moesuito.gt4localx` with an
+English UI and 1334×750 landscape display. Put the intended replay on the
+dev card. The lab's Laguna Seca replay is the second visible row, which is
+the dev runner's default. Set 2× Vulkan in the launcher before benchmarking.
+Keep the APK, options and replay fixed across variants.
+
+Close any active game session before running the direct command. The
+launcher uses a heartbeat file to detect a live game, so after an authorized
+force-stop, give the heartbeat several seconds to expire before relaunching.
+
+```sh
+runs="$PWD/private/retroid-evidence/replay-runs"
+python3 "$runner" --target dev --serial "$serial" --magick "$magick" \
+  --capture-seconds 60 --display-timing --output "$runs"
+```
+
+The runner opens the launcher, presses Play, verifies the title and Replay
+Theater checkpoints, checks the replay identity and waits for playback to
+advance. It starts an F7 interval, collects SurfaceFlinger presentation
+timestamps during it, and reads the F8 report. It prints the run directory
+after `Evidence:` and leaves the replay playing. Use `--replay-row` on
+the direct runner to choose another row with matching reference images.
+For a lightweight pacing A/B, omit `--telemetry` and `--perfetto` and
+remove experimental GPU timing flags from the dev app's `debug.env` for
+both runs. Preserve the original file for restoration after testing.
+
+Each timed run saves `run.log`, screenshots, `run-metadata.json`,
+`summary.json`, and, with display timing, `present-times-ns.txt` and
+`surfaceflinger-frame-times.tsv`. Read `summary.json` first for game
+VBlanks/s, display gaps over 20 ms, display p95, audio underruns and
+graphics drain. With the lab's NAS archive destination configured, the
+runner retains the newest ten completed runs locally and compresses older
+runs to the NAS after verifying the archive. Archive transfer can continue
+after the `Evidence:` line.
+
+#### Collect GPU timing and Perfetto
+
+```sh
+python3 android/tools/capture_gpu_replay.py --restart --serial "$serial" \
+  --mode frame --replay-runner "$runner" --magick "$magick" \
+  --output "$runs" --trace-processor /tmp/gt4-perfetto/trace_processor
+```
+
+The wrapper temporarily sets the probe in the dev app's external
+`debug.env`, starts detached Perfetto and logcat, and invokes the timed
+runner with `--target dev --capture-seconds 60 --display-timing`.
+The timed runner's dev row default applies. `--seconds` changes the
+measurement duration. `--restart` sends Home and force-stops GT4-dev
+before capture. Use it only when the session can be interrupted. Omit
+it when GT4-dev is already closed. Choose `frame` for the lightest GPU
+timing mode. `stage`, `scene`, `renderpass` and `traffic` add detail
+and require the corresponding renderer probe in the installed APK.
+
+The wrapper saves the trace and Vulkan log under the run's `telemetry/`
+directory and restores the original debug settings. It leaves periodic
+ADB telemetry off. If device loss prevents restoration, preserve
+`.gpu-debug.env.backup` in the output root and restore it to the dev
+app's external `debug.env` before the next capture. An existing run's
+`telemetry/capture.pbtxt` is the Perfetto configuration, while the
+timed runner is the Python file resolved above.
+
+Reanalyze a saved trace without ADB:
+
+```sh
+python3 android/tools/analyze_gpu_capture.py "$runs/run-EXAMPLE" \
+  --trace-processor /tmp/gt4-perfetto/trace_processor
+```
+
+The analyzer checks scheduler coverage and trace loss. For calibrated
+present-ID captures, use `analyze_vulkan_display_timing.py`. For
+simpleperf analysis, use `export_simpleperf_samples.py` and
+`analyze_renderer_stack_profile.py`. Their command-line help and the
+[device investigation journal](../docs/journal/2026-11-29.md#retroid-2x-performance-findings)
+describe the required inputs and evidence limits.
+
+#### Lab renderer builds and correctness checks
+
+The Linux lab can rebuild and replace just `libgt4gs.so` in the private
+GT4-dev APK. The configured ARM64 build directory is
+`/tmp/gt4-gs-build-tools/renderer`. Its CMake source is the checkout's
+`third_party/armsx2` Android entry point, while `GT4GS_FRONTEND_DIR`
+points to `/tmp/gt4-gs-build-tools/source/android/armsx2gs`. Verify both
+paths in `CMakeCache.txt` before building. For changes in
+`android/armsx2gs`, copy the intended changed frontend files into that lab
+source directory. Changes in `third_party/armsx2` build from the checkout.
+
+On this host the private helper
+`private/retroid-evidence/gs-packaged-smoke/rebuild-install.sh` takes the
+ADB serial and an optional base APK. It builds the renderer, packages and
+signs the dev APK with the existing lab key, checks the package identity
+and installs it in place. Close the dev game before using the helper.
+The script prints the final APK path. Preserve the installed package
+and signing identity so the dev memory card and replay remain accessible.
+
+To validate a renderer change, use the same 2× graphics dump with the
+candidate off and on in fresh processes. The dump playback setup and
+`compare_gs_parity.py` invocation are in the
+[parity baseline notes](../docs/journal/2026-11-29.md#retroid-gs-dump-playback-baseline).
+Require evidence the new code ran before counting a pixel match as
+candidate coverage. Disable dump replay before using the timed replay
+runner, which expects the game's normal title menu. Compare the
+candidate with live controls using game VBlanks/s and display gaps
+over 20 ms. Compare display p95, audio underruns and graphics drain
+as supporting metrics.
 
 ## Build (arm64-v8a for phones; `x86_64` for the emulator the same way)
 
