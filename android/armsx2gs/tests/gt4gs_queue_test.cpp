@@ -3,8 +3,10 @@
 #include "gt4gs_queue.h"
 
 #include <array>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <future>
 
 namespace {
 
@@ -38,6 +40,41 @@ bool CheckQueueTiming() {
   const auto next = queue.TakeTimingWindow(1);
   return next && next->first_vsync == 2 && next->last_vsync == 2 && next->gif_build.count == 0 &&
          next->async_readback_reply.count == 0;
+}
+
+bool CheckFramesInFlight(std::uint32_t requested_limit, std::uint32_t expected_limit) {
+  using namespace std::chrono_literals;
+  gt4gs::QueueSource queue("SCUS-97328", true, requested_limit);
+
+  auto fill_queue = std::async(std::launch::async, [&] {
+    for (std::uint32_t i = 0; i < expected_limit; ++i) queue.PushVsync(false);
+  });
+  if (fill_queue.wait_for(2s) != std::future_status::ready) {
+    queue.Abort("test: producer blocked before reaching the in-flight limit");
+    return false;
+  }
+  fill_queue.get();
+  const auto initial = queue.TakeTimingWindow(expected_limit);
+  if (!initial || initial->last_vsync != expected_limit || initial->vsync_wait.count != 0) return false;
+
+  auto post_extra_frame = std::async(std::launch::async, [&] { queue.PushVsync(false); });
+  gt4gs::Record record;
+  for (std::uint32_t i = 0; i <= expected_limit; ++i) {
+    if (queue.Next(record, nullptr) != gt4gs::Source::NextResult::Record) {
+      queue.Abort("test: failed to receive posted frame");
+      return false;
+    }
+    queue.Release();
+  }
+  const bool waited = post_extra_frame.wait_for(50ms) == std::future_status::timeout;
+  queue.CompleteVsync();
+  if (post_extra_frame.wait_for(2s) != std::future_status::ready) {
+    queue.Abort("test: frame completion did not release producer");
+    return false;
+  }
+  post_extra_frame.get();
+  const auto extra = queue.TakeTimingWindow(1);
+  return waited && extra && extra->last_vsync == expected_limit + 1 && extra->vsync_wait.count == 1;
 }
 
 }  // namespace
@@ -88,5 +125,9 @@ int main() {
     std::fputs("Queue timing opt-in, counters, or window reset failed\n", stderr);
     return 1;
   }
-  std::puts("GIF queue payload, ownership, sequence, shutdown, and timing passed");
+  if (!CheckFramesInFlight(2, 2) || !CheckFramesInFlight(3, 3) || !CheckFramesInFlight(4, 2)) {
+    std::fputs("Graphics transport in-flight limit or completion behavior changed\n", stderr);
+    return 1;
+  }
+  std::puts("GIF queue payload, ownership, sequence, shutdown, timing, and in-flight limits passed");
 }

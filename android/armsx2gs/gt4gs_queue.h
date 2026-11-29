@@ -59,12 +59,12 @@ class Source {
 
 // The queue between the game thread (producer) and the GS thread (consumer).
 //
-// Back-pressure follows the Windows stream: at most `kFramesInFlight` VSYNCs may be outstanding (the game waits after
+// Back-pressure follows the Windows stream: at most the configured number of VSYNCs may be outstanding (the game waits after
 // posting one until the GS thread completed an older one), and the queue itself is capped at 24 MiB of records. A
 // producer that finds it full waits; nothing is dropped or reordered.
 class QueueSource final : public Source {
  public:
-  static constexpr std::uint32_t kFramesInFlight = 2;
+  static constexpr std::uint32_t kDefaultFramesInFlight = 2;
   static constexpr std::size_t kMaxQueuedBytes = 24u * 1024u * 1024u;
   static constexpr std::size_t kResponseCapacity = 4u * 1024u * 1024u + 64u * 1024u;
   static constexpr std::uint32_t kReadbackTimeoutMs = 5000;
@@ -88,7 +88,8 @@ class QueueSource final : public Source {
     DurationSamples consumer_idle;
   };
 
-  explicit QueueSource(std::string serial, bool timing_enabled = false);
+  explicit QueueSource(std::string serial, bool timing_enabled = false,
+                       std::uint32_t frames_in_flight = kDefaultFramesInFlight);
   ~QueueSource() override;
 
   QueueSource(const QueueSource &) = delete;
@@ -141,6 +142,7 @@ class QueueSource final : public Source {
   std::string serial_;
   std::string error_;
   const bool timing_enabled_;
+  const std::uint32_t frames_in_flight_;
 
   mutable std::mutex mutex_;
   std::condition_variable data_ready_;

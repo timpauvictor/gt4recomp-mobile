@@ -30,8 +30,11 @@ class FrameDeliveryAnalysisTest(unittest.TestCase):
     def test_links_ready_latch_and_present_in_same_clock(self):
         frames = [row(100, 95 * NS_PER_MS), row(116, 112 * NS_PER_MS), row(150, PENDING)]
         stages = [stage(95, 97, 100), stage(112, 114, 116), stage(128, 135, 150)]
+        for record, queue_ms in zip(stages, (90, 108, 121)):
+            record["queue_ns"] = str(queue_ms * NS_PER_MS)
         result = classify(frames, 16 * NS_PER_MS, stages, 20 * NS_PER_MS, 0)
         self.assertEqual(result["intervals"]["long"]["ready_before_refresh_latched_after"], 1)
+        self.assertEqual(result["queue_to_present"], {"samples": 3, "median_ms": 10, "p95_ms": 29})
         self.assertEqual(result["decomposition"]["long"]["median_ready_cadence_excess_ms"], 0)
         self.assertEqual(result["decomposition"]["long"]["median_ready_to_latch_change_ms"], 5)
         self.assertEqual(result["decomposition"]["long"]["median_latch_to_present_change_ms"], 13)

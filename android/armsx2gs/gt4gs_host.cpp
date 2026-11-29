@@ -745,7 +745,10 @@ int gt4gs_start(const Gt4gsStartInfo *info) {
   }
 
   const bool queue_timing = s_settings.GetBoolValue("GT4GS", "QueueTiming", false);
-  s_source = std::make_unique<QueueSource>(s_serial, queue_timing);
+  const std::uint32_t frames_in_flight = s_settings.GetStringValue("GT4GS", "FramesInFlight") == "3"
+                                           ? 3 : QueueSource::kDefaultFramesInFlight;
+  s_source = std::make_unique<QueueSource>(s_serial, queue_timing, frames_in_flight);
+  LogLine("graphics transport frames in flight: %" PRIu32, frames_in_flight);
   if (queue_timing) LogLine("queue timing enabled (60 posted VSyncs per report)");
   SetStream(s_source.get(), s_renderer_name.c_str(), kVersion);
 

@@ -21,8 +21,9 @@ using gs_stream::ResetKind;
 using gs_stream::ResetPayload;
 using gs_stream::VsyncPayload;
 
-QueueSource::QueueSource(std::string serial, bool timing_enabled)
-    : serial_(std::move(serial)), timing_enabled_(timing_enabled), response_(kResponseCapacity) {}
+QueueSource::QueueSource(std::string serial, bool timing_enabled, std::uint32_t frames_in_flight)
+    : serial_(std::move(serial)), timing_enabled_(timing_enabled),
+      frames_in_flight_(frames_in_flight == 3 ? 3 : kDefaultFramesInFlight), response_(kResponseCapacity) {}
 
 void QueueSource::AddSample(DurationSamples &samples, Clock::duration duration) {
   const auto ns = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(duration).count());
@@ -138,7 +139,7 @@ void QueueSource::PushVsync(bool odd_field) {
   // clock: the GS thread bumps vsyncs_done once the frame was handed to presentation.
   std::unique_lock lock(mutex_);
   const auto within_limit = [&] {
-    return exited_ || end_of_stream_ || posted - vsyncs_done_ <= kFramesInFlight;
+    return exited_ || end_of_stream_ || posted - vsyncs_done_ <= frames_in_flight_;
   };
   const bool blocked = timing_enabled_ && !within_limit();
   const auto wait_start = blocked ? Clock::now() : Clock::time_point{};

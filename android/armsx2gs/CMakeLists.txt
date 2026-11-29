@@ -55,5 +55,7 @@ if(GT4GS_BUILD_TESTS)
     add_executable(gt4gs_queue_test tests/gt4gs_queue_test.cpp gt4gs_queue.cpp)
     target_include_directories(gt4gs_queue_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/../../native")
     target_compile_features(gt4gs_queue_test PRIVATE cxx_std_20)
-    target_link_options(gt4gs_queue_test PRIVATE -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384)
+    # Keep the fixture's RELRO range backed by load segments on older 4 KiB Android linkers.
+    target_link_options(gt4gs_queue_test PRIVATE -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384
+        -Wl,-z,separate-loadable-segments)
 endif()

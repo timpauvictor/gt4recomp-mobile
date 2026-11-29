@@ -3979,3 +3979,9 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Branch:** `task/209-retroid-frame-delivery`, based on TASK-208.
 - **Acceptance:** Keep the 2x Vulkan dev replay and renderer settings fixed. Capture complete scheduler and SurfaceFlinger frame events, match layer events to actual scanout, and identify which delivery stage explains the longer gaps.
 - **Result:** Full capture verified. Queue cadence dominated all 177 consecutive linked long presentation intervals.
+
+### TASK-210 — Retroid graphics frames-in-flight A/B (2026-11-29)
+
+- **Branch:** `task/210-retroid-flight-depth`, based on TASK-209.
+- **Acceptance:** Compare the existing two-frame transport limit with an opt-in three-frame limit in the same 2x Vulkan APK. Check replay pacing, audio underruns, game speed, and queue-to-present time. Keep two as the fallback.
+- **Result:** Device A/B completed. Display p95 was 33.32 ms in both runs; retain two as the default.

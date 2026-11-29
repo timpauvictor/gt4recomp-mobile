@@ -81,6 +81,16 @@ def classify(rows, refresh_ns, stages, long_gap_ns, tolerance_ns):
             ready, latch, queue = None, None, None
         sample_stages[actual] = ready, latch, queue
 
+    queue_ages = sorted(actual - queue for actual, (_, _, queue) in sample_stages.items()
+                        if queue is not None and queue <= actual)
+    queue_to_present = None
+    if queue_ages:
+        queue_to_present = {
+            "samples": len(queue_ages),
+            "median_ms": round(statistics.median(queue_ages) / NS_PER_MS, 3),
+            "p95_ms": round(queue_ages[(95 * len(queue_ages) - 1) // 100] / NS_PER_MS, 3),
+        }
+
     counts = {"regular": Counter(), "long": Counter()}
     shifts = {"regular": [], "long": []}
     latch_shifts = {"regular": [], "long": []}
@@ -164,6 +174,7 @@ def classify(rows, refresh_ns, stages, long_gap_ns, tolerance_ns):
         "stage_present_keys": len(actual_keys),
         "stage_ready_keys": len(ready_keys),
         "frame_linkage": linkage,
+        "queue_to_present": queue_to_present,
         "ready_crosscheck_samples": len(ready_crosscheck),
         "ready_crosscheck_within_tolerance": sum(delta <= tolerance_ns for delta in ready_crosscheck),
         "ready_crosscheck_median_error_ns": statistics.median(ready_crosscheck) if ready_crosscheck else None,

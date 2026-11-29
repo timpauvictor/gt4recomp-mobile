@@ -1,3 +1,9 @@
+## Retroid frames-in-flight A/B (2026-11-29)
+
+Two and three outstanding transport frames gave nearly identical display
+pacing at 2x Vulkan. Two remains the default. See the
+[measured comparison](journal/2026-11-29.md#retroid-graphics-frames-in-flight-ab).
+
 ## Retroid buffer readiness and latch (2026-11-29)
 
 A complete 60-second 2x Vulkan replay linked GPU-ready and SurfaceFlinger
