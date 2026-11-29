@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Start the first GT4 replay on the Retroid using verified ADB screen transitions."""
+"""Start a GT4 replay on the Retroid using verified ADB screen transitions."""
 
 import argparse
 import logging
+import math
 from pathlib import Path
 import re
+import shlex
 import struct
 import subprocess
 import tempfile
@@ -12,8 +14,16 @@ import time
 
 
 ROOT = Path(__file__).resolve().parents[2]
-PACKAGE = "io.github.moesuito.gt4recomp"
+ACTIVITY_NAMESPACE = "io.github.moesuito.gt4recomp"
+PACKAGES = {"retail": ACTIVITY_NAMESPACE, "dev": "io.github.moesuito.gt4localx"}
+SHARED_REFERENCES = ROOT / "private/retroid-evidence/replay-navigation"
+DEV_REFERENCES = ROOT / "private/retroid-evidence/replay-navigation-dev"
 SCREEN_WIDTH, SCREEN_HEIGHT = 1334, 750
+REPLAY_ROW_HEIGHT = 128
+ROW_CHECKPOINTS = {"entry thumbnail", "replay identity", "entry focus"}
+REPORT_START = "[perf] manual interval started (F7)"
+REPORT_END = "[perf] manual (F8):"
+REPORT_TOTALS = "[perf] audio frames/frame:"
 
 # Rectangles enclose stable UI details, avoiding the optional Android HUD.
 CHECKPOINTS = {
@@ -23,7 +33,8 @@ CHECKPOINTS = {
     "theater label": ("03-replay-theater-highlighted.png", (508, 555, 828, 586), 40),
     "theater": ("04-replay-list.png", (83, 22, 376, 67), 17),
     "replay tab": ("04-replay-list.png", (155, 236, 198, 287), 20),
-    "first entry": ("04-replay-list.png", (320, 99, 480, 116), 28),
+    "entry thumbnail": ("04-replay-list.png", (320, 99, 480, 116), 28),
+    "replay identity": ("04-replay-list.png", (525, 102, 780, 153), 16),
     "entry focus": ("05-first-entry-focused.png", (511, 150, 567, 202), 21),
     "playback action": ("06-playback-button.png", (65, 701, 470, 731), 19),
 }
@@ -61,9 +72,14 @@ def distance(first, second):
 class ReplayRunner:
     def __init__(self, args, output):
         self.adb_args = [args.adb, "-s", args.serial]
+        self.target = args.target
+        self.package = PACKAGES[self.target]
         self.magick = args.magick
-        self.references = args.references
+        self.references = args.references or (DEV_REFERENCES if self.target == "dev" else SHARED_REFERENCES)
         self.timeout = args.timeout
+        self.capture_seconds = args.capture_seconds
+        self.display_timing = args.display_timing
+        self.replay_row = args.replay_row or (2 if self.target == "dev" else 1)
         self.output = output
         self.last_screen = None
         self.templates = {}
@@ -89,17 +105,32 @@ class ReplayRunner:
         )
 
     def load_templates(self):
+        if self.target == "dev" and not (self.references / "04-replay-list.png").is_file():
+            raise ReplayError(f"Capture the dev replay list as {self.references / '04-replay-list.png'} first")
         images = {}
-        for name, (filename, rectangle, _) in CHECKPOINTS.items():
+        for name, (filename, _, _) in CHECKPOINTS.items():
             if filename not in images:
                 path = self.references / filename
-                if name == "opening credit" and not path.is_file():
-                    continue
+                if not path.is_file():
+                    if self.target == "dev":
+                        path = SHARED_REFERENCES / filename
+                    if name == "opening credit" and not path.is_file():
+                        continue
                 try:
                     images[filename] = self.decode(path.read_bytes())
                 except OSError as error:
                     raise ReplayError(f"Could not read reference screenshot {path}: {error}") from error
-            self.templates[name] = crop(images[filename], rectangle)
+            self.templates[name] = crop(images[filename], self.checkpoint_rectangle(name))
+
+    def checkpoint_rectangle(self, name):
+        if name == "playback action" and self.target == "dev":
+            # The footer scrolls. The dev profile shows the highlighted play button without a HUD over it.
+            return 1197, 116, 1257, 154
+        _, (left, top, right, bottom), _ = CHECKPOINTS[name]
+        if name in ROW_CHECKPOINTS:
+            offset = (self.replay_row - 1) * REPLAY_ROW_HEIGHT
+            return left, top + offset, right, bottom + offset
+        return left, top, right, bottom
 
     def screen(self):
         screenshot = self.adb("exec-out", "screencap", "-p")
@@ -108,8 +139,8 @@ class ReplayRunner:
         return self.decode(screenshot)
 
     def matches(self, name, rgb):
-        _, rectangle, tolerance = CHECKPOINTS[name]
-        score = distance(self.templates[name], crop(rgb, rectangle))
+        _, _, tolerance = CHECKPOINTS[name]
+        score = distance(self.templates[name], crop(rgb, self.checkpoint_rectangle(name)))
         logging.debug("%s difference %.1f (limit %s)", name, score, tolerance)
         return score <= tolerance
 
@@ -142,8 +173,17 @@ class ReplayRunner:
                 return match.group(1)
         return ""
 
+    def on_activity(self, name):
+        package, _, activity = self.foreground().partition("/")
+        if activity.startswith("."):
+            activity = package + activity
+        return package == self.package and activity == f"{ACTIVITY_NAMESPACE}.{name}"
+
     def on_game(self):
-        return self.foreground() == f"{PACKAGE}/.GameActivity"
+        return self.on_activity("GameActivity")
+
+    def game_pid(self):
+        return self.shell("pidof", f"{self.package}:game", check=False)
 
     def key(self, name, *, long=False):
         if not self.on_game():
@@ -209,24 +249,119 @@ class ReplayRunner:
 
         self.wait("advancing replay playback", advancing)
 
+    def capture_performance(self):
+        pid = self.game_pid()
+        if not pid.isdecimal():
+            raise ReplayError(f"Expected one game process, found {pid!r}")
+
+        def game_log():
+            return self.adb("logcat", "-d", "-v", "threadtime", f"--pid={pid}", "-s", "GT4Recomp-game")
+
+        def tap_report():
+            if not self.on_game() or self.game_pid() != pid:
+                raise ReplayError("The game session changed during performance capture")
+            self.shell("input", "tap", "45", "45")
+
+        def wait_for_marker(step, marker, earlier, *, complete=None):
+            def fresh_log():
+                logs = game_log()
+                lines = logs.splitlines()
+                for index in range(len(lines) - 1, -1, -1):
+                    if marker in lines[index]:
+                        if lines[index] in earlier:
+                            return None
+                        if complete is None or any(complete in line for line in lines[index + 1:]):
+                            return logs
+                        return None
+                return None
+
+            return self.wait(step, fresh_log)
+
+        self.step = "starting the F7 performance capture"
+        startup = game_log()
+        (self.output / "game-start-logcat.txt").write_bytes(startup)
+        before = set(startup.splitlines())
+        layer = self.presentation_layer() if self.display_timing else None
+        earlier_presents = self.present_times(layer) if layer else set()
+        start = time.monotonic()
+        tap_report()
+        wait_for_marker("F7 performance interval to start", REPORT_START.encode(), before)
+        logging.info("Capturing %.1f seconds of replay performance", self.capture_seconds)
+        try:
+            deadline = start + self.capture_seconds
+            if layer:
+                self.capture_present_times(layer, earlier_presents, deadline)
+            else:
+                time.sleep(max(0, deadline - time.monotonic()))
+        finally:
+            self.step = "ending the F8 performance capture"
+            tap_report()
+        logs = wait_for_marker(
+            "fresh F8 performance report", REPORT_END.encode(), before, complete=REPORT_TOTALS.encode()
+        )
+        (self.output / "game-logcat.txt").write_bytes(logs)
+        lines = logs.decode(errors="replace").splitlines()
+        logging.info("%s", next(line.split(REPORT_END, 1)[1].strip()
+                               for line in reversed(lines) if REPORT_END in line))
+        self.verify_playback()
+
+    def presentation_layer(self):
+        prefix = f"SurfaceView[{self.package}/{ACTIVITY_NAMESPACE}.GameActivity](BLAST)#"
+        layers = self.shell("dumpsys", "SurfaceFlinger", "--list").splitlines()
+        matching = [layer for layer in layers if layer.startswith(prefix)]
+        if len(matching) != 1:
+            raise ReplayError(f"Expected one game SurfaceFlinger layer, found {len(matching)}")
+        return matching[0]
+
+    def present_times(self, layer):
+        lines = self.shell("dumpsys", "SurfaceFlinger", "--latency", shlex.quote(layer)).splitlines()
+        timestamps = set()
+        for line in lines[1:]:
+            fields = line.split()
+            if len(fields) == 3 and fields[1].isdecimal():
+                actual_present = int(fields[1])
+                if 0 < actual_present < (1 << 63) - 1:
+                    timestamps.add(actual_present)
+        return timestamps
+
+    def capture_present_times(self, layer, earlier, deadline):
+        timestamps = set()
+        cutoff = max(earlier, default=0)
+        while True:
+            timestamps.update(stamp for stamp in self.present_times(layer) if stamp > cutoff)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            # The device retains 128 timestamps. Poll within that window at 60 Hz.
+            time.sleep(min(1.0, remaining))
+        (self.output / "present-times-ns.txt").write_text(
+            f"# Actual present timestamps (ns) for {layer}\n"
+            + "".join(f"{stamp}\n" for stamp in sorted(timestamps)),
+            encoding="utf-8",
+        )
+        logging.info("Saved %s SurfaceFlinger presentation timestamps", len(timestamps))
+        if not timestamps:
+            raise ReplayError("SurfaceFlinger produced no actual presentation timestamps")
+
     def run(self):
         if self.adb("get-state").strip() != b"device":
             raise ReplayError("The selected Android device is not authorized")
         launcher = self.shell(
             "cmd", "package", "resolve-activity", "--brief", "-a", "android.intent.action.MAIN",
-            "-c", "android.intent.category.LAUNCHER", PACKAGE,
+            "-c", "android.intent.category.LAUNCHER", self.package,
         ).splitlines()
-        if not launcher or not launcher[-1].startswith(f"{PACKAGE}/"):
-            raise ReplayError("GT4Recomp is not installed or has no launcher activity")
-        if self.shell("pidof", f"{PACKAGE}:game", check=False) or self.on_game():
+        if not launcher or not launcher[-1].startswith(f"{self.package}/"):
+            raise ReplayError(f"{self.package} is not installed or has no launcher activity")
+        if self.game_pid() or self.on_game():
             raise ReplayError("A GT4Recomp game session is already running. Close it in the launcher first.")
 
+        logging.info("Targeting %s (%s), replay row %s", self.target, self.package, self.replay_row)
         self.load_templates()
         self.step = "opening the GT4Recomp launcher"
         self.shell("am", "start", "-W", "-a", "android.intent.action.MAIN",
                    "-c", "android.intent.category.LAUNCHER", "-n", launcher[-1])
         self.checkpoint("play")
-        if self.foreground() != f"{PACKAGE}/.MainActivity":
+        if not self.on_activity("MainActivity"):
             raise ReplayError("Expected GT4Recomp launcher to be in the foreground")
         self.shell("input", "tap", "250", "600")
         self.wait("game activity", self.on_game)
@@ -239,11 +374,18 @@ class ReplayRunner:
             "Replay Theater Replay tab",
             lambda rgb: self.matches("theater", rgb) and self.matches("replay tab", rgb),
         )
-        if not self.matches("first entry", self.screen()):
-            raise ReplayError("Replay list is empty or the first entry could not be recognized")
-        (self.output / "first-entry.png").write_bytes(self.last_screen)
+        entry = self.screen()
+        if not self.matches("entry thumbnail", entry):
+            raise ReplayError(f"Replay row {self.replay_row} is missing or its thumbnail differs from the reference")
+        if (self.target == "dev" or self.replay_row != 1) and not self.matches("replay identity", entry):
+            raise ReplayError(f"Replay row {self.replay_row} differs from the reference")
+        evidence_name = "first-entry.png" if self.replay_row == 1 else "selected-entry.png"
+        (self.output / evidence_name).write_bytes(self.last_screen)
 
         self.key("DPAD_RIGHT")
+        for _ in range(self.replay_row - 1):
+            time.sleep(0.45)
+            self.key("DPAD_DOWN")
         self.checkpoint("entry focus")
         self.key("W", long=True)
         self.key("DPAD_RIGHT")
@@ -251,6 +393,8 @@ class ReplayRunner:
         self.key("W", long=True)
         self.verify_playback()
         (self.output / "playback.png").write_bytes(self.last_screen)
+        if self.capture_seconds is not None:
+            self.capture_performance()
 
     def save_failure(self):
         if self.last_screen is None:
@@ -274,16 +418,23 @@ class ReplayRunner:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--serial", required=True, help="ADB device serial")
+    parser.add_argument("--target", choices=PACKAGES, default="retail", help="Installed app (default: retail)")
+    parser.add_argument("--replay-row", type=int, choices=range(1, 5), help="Visible replay row (default: retail 1, dev 2)")
     parser.add_argument("--adb", default="adb", help="Path to the ADB executable")
     parser.add_argument("--magick", default="magick", help="Path to ImageMagick 7")
-    parser.add_argument("--references", type=Path, default=ROOT / "private/retroid-evidence/replay-navigation",
-                        help="Directory containing the supervised Retroid reference screenshots")
+    parser.add_argument("--references", type=Path, help="Override the target's reference screenshot directory")
     parser.add_argument("--output", type=Path, default=ROOT / "private/retroid-evidence/replay-runs",
                         help="Parent directory for per-run logs and screenshots")
     parser.add_argument("--timeout", type=float, default=45, help="Seconds to wait per transition")
+    parser.add_argument("--capture-seconds", type=float, help="Capture an F7/F8 report during replay playback")
+    parser.add_argument("--display-timing", action="store_true", help="Also collect Android presentation timestamps")
     args = parser.parse_args()
-    if args.timeout <= 0:
+    if not math.isfinite(args.timeout) or args.timeout <= 0:
         parser.error("--timeout must be positive")
+    if args.capture_seconds is not None and (not math.isfinite(args.capture_seconds) or args.capture_seconds <= 0):
+        parser.error("--capture-seconds must be positive")
+    if args.display_timing and args.capture_seconds is None:
+        parser.error("--display-timing requires --capture-seconds")
 
     args.output.mkdir(parents=True, exist_ok=True)
     output = Path(tempfile.mkdtemp(prefix="run-", dir=args.output))
@@ -302,7 +453,7 @@ def main():
         runner.save_failure()
         logging.info("Evidence: %s", output)
         return 1
-    logging.info("The first replay is playing. Evidence: %s", output)
+    logging.info("Replay row %s is playing. Evidence: %s", runner.replay_row, output)
     return 0
 
 

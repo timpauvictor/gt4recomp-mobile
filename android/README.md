@@ -34,6 +34,26 @@ to point to another directory with the same checkpoint filenames. Use
 and screenshots under `private/retroid-evidence/replay-runs/`. A successful
 run leaves the first replay playing with the current launcher settings.
 
+For the side-by-side **Gran Turismo 4-dev** app, run:
+
+```sh
+python3 android/tools/start_replay.py --serial <adb-serial> --target dev \
+  --capture-seconds 60 --display-timing
+```
+
+Dev targets row 2 by default, the 4:00.605 Laguna Seca Audi A3 replay named
+Single RaceBENCH. Its replay list, focused row and playback button references
+are in the local `private/retroid-evidence/replay-navigation-dev/` directory.
+Other dev checkpoints fall back to the retail reference directory. Use
+`--replay-row` with a matching reference set if the saved replay moves. Wait
+until the previous game session has fully closed before starting another run.
+
+Timing starts once the harness sees playback advance. The optional timed run
+saves the current game process's F7/F8 log. With `--display-timing` it also saves
+deduplicated actual-present timestamps from the game's Android SurfaceFlinger
+layer. Keep renderer, scale, VSync, power mode and capture duration fixed
+when comparing APKs.
+
 ## Toolchain (exact versions)
 
 | Piece | Version | Where |

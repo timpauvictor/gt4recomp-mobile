@@ -1,3 +1,10 @@
+## Retroid development APK replay capture (2026-11-29)
+
+- The ADB harness recognizes the saved Audi A3 Laguna Seca replay in the dev
+  APK and captures both F7/F8 timing and Android display presentation timestamps.
+  The dev baseline passed a 20-second capture at 2×. See the
+  [journal](journal/2026-11-29.md#development-apk-benchmark-replay).
+
 ## Retroid Pocket 4 Pro replay harness (2026-11-29)
 
 - The Android host runner opens the first Replay Theater entry over ADB and
