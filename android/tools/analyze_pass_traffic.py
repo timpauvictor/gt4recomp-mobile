@@ -16,6 +16,27 @@ BARRIER_FIELDS = ("one_barrier_draws", "full_barrier_draws", "full_barrier_subdr
 PRIMITIVE_CLASSES = {0: "point", 1: "line", 2: "triangle", 3: "sprite", 7: "invalid"}
 PRELIMINARY_OVERLAPS = ("unknown", "yes", "no")
 TRIANGLE_BOUND_FIELDS = ("dominant_bound_hits", "dominant_bound_disjoint", "dominant_bound_capped")
+ORDINARY_FIELDS = ("ordinary_states", "unclassified_ordinary_draws", "unclassified_ordinary_indices")
+
+
+def read_ordinary_states(fields):
+    if not any(key in fields for key in ORDINARY_FIELDS):
+        return None
+    encoded, overflow_draws, overflow_indices = (fields[key] for key in ORDINARY_FIELDS)
+    overflow_draws, overflow_indices = int(overflow_draws), int(overflow_indices)
+    states = {}
+    for entry in ([] if encoded == "-" else encoded.split(",")):
+        key, draws, indices = entry.split(":")
+        key, draws, indices = int(key, 16), int(draws), int(indices)
+        if (key in states or not 0 <= key < 1 << 22 or key & 7 not in PRIMITIVE_CLASSES or
+                draws <= 0 or indices < 0):
+            raise ValueError(f"Invalid ordinary draw state in frame {fields['frame']}")
+        states[key] = draws, indices
+    if (len(states) > 8 or min(overflow_draws, overflow_indices) < 0 or
+            (overflow_draws and len(states) != 8) or (not overflow_draws and overflow_indices) or
+            bool(states) != (fields["stage"] in ("ordinary", "mixed"))):
+        raise ValueError(f"Invalid ordinary draw totals in frame {fields['frame']}")
+    return states, overflow_draws, overflow_indices
 
 
 def read_triangle_bounds(fields):
@@ -84,9 +105,79 @@ def read_samples(lines):
             "barriers": barriers,
             "split_states": read_split_states(fields, barriers),
             "triangle_bounds": read_triangle_bounds(fields),
+            "ordinary_states": read_ordinary_states(fields),
             **{policy: int(fields[policy]) for policy in POLICY_FIELDS},
         })
     return submissions
+
+
+def summarize_ordinary_states(operations, ratio):
+    measured = [item for item in operations if item["ordinary_states"] is not None]
+    result = {"measured_samples": len(measured)}
+    if len(measured) != len(operations):
+        return result
+
+    draws_by_key, indices_by_key = Counter(), Counter()
+    overflow_draws = overflow_indices = 0
+    pass_groups = defaultdict(list)
+    for item in measured:
+        states, draws, indices = item["ordinary_states"]
+        overflow_draws += draws
+        overflow_indices += indices
+        for key, (state_draws, state_indices) in states.items():
+            draws_by_key[key] += state_draws
+            indices_by_key[key] += state_indices
+        if draws:
+            group = "capped"
+        elif len(states) > 1:
+            group = "multiple_states"
+        else:
+            group = f"single_state_0x{next(iter(states)):06x}"
+        pass_groups[group].append(item)
+
+    groups = {}
+    for group, items in sorted(pass_groups.items()):
+        by_close = defaultdict(list)
+        for item in items:
+            by_close[item["close"]].append(item)
+        groups[group] = {
+            "samples": len(items),
+            "estimated_passes_per_frame": round(len(items) * ratio, 3),
+            "estimated_whole_pass_ms_per_frame": round(sum(item["ms"] for item in items) * ratio, 3),
+            "close_reasons": {
+                close: {"samples": len(closing),
+                        "estimated_whole_pass_ms_per_frame": round(sum(item["ms"] for item in closing) * ratio, 3)}
+                for close, closing in sorted(by_close.items())
+            },
+        }
+
+    result.update({
+        "estimated_unclassified_draws_per_frame": round(overflow_draws * ratio, 3),
+        "estimated_unclassified_input_indices_per_frame": round(overflow_indices * ratio, 3),
+        "states": [
+            {
+                "key": f"0x{key:06x}",
+                "primitive_class": PRIMITIVE_CLASSES[key & 7],
+                "texture_function": (key >> 3) & 7,
+                "palette_format": (key >> 6) & 3,
+                "shader_linear_filter": bool(key & (1 << 8)),
+                "point_sampler": bool(key & (1 << 9)),
+                "alpha_test": (key >> 10) & 7,
+                "fog": bool(key & (1 << 13)),
+                "shuffle": bool(key & (1 << 14)),
+                "channel_fetch": (key >> 15) & 7,
+                "fixed_blend_enabled": bool(key & (1 << 18)),
+                "manual_lod": bool(key & (1 << 19)),
+                "automatic_lod": bool(key & (1 << 20)),
+                "color_output_disabled": bool(key & (1 << 21)),
+                "estimated_draws_per_frame": round(draws_by_key[key] * ratio, 3),
+                "estimated_input_indices_per_frame": round(indices_by_key[key] * ratio, 3),
+            }
+            for key in sorted(draws_by_key, key=lambda key: (-draws_by_key[key], key))
+        ],
+        "pass_groups": groups,
+    })
+    return result
 
 
 def summarize_triangle_bounds(operations, ratio):
@@ -241,6 +332,8 @@ def analyze(lines, frame_rows):
                 "split_draw_states": summarize_split_states(operations, ratio),
                 "dominant_triangle_bounds": summarize_triangle_bounds(operations, ratio),
             }
+            if stage in ("ordinary", "mixed"):
+                stages[stage]["ordinary_draw_states"] = summarize_ordinary_states(operations, ratio)
         cohorts[name] = {"frames": len(frames), "stages": stages}
     return {"coverage": dict(counts), "cohorts": cohorts}
 

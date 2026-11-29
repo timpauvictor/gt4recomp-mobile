@@ -8,6 +8,38 @@ from analyze_pass_traffic import analyze
 
 
 class PassTrafficTest(unittest.TestCase):
+    def test_ordinary_classification_keeps_whole_pass_timing_and_close_reasons(self):
+        prefix = (
+            "gpu_pass_traffic frame=1 submit=10 stage=ordinary gpu_ns=1000000 width=1000 height=500 "
+            "color_load=0 color_store=0 depth_load=-1 depth_store=-1 stencil_load=-1 stencil_store=-1 "
+        )
+        rows = [{
+            "frame": "1", "first_submit": "10", "last_submit": "10",
+            "scene_marker_misses": "0", "gpu_cohort": "over_60_hz_gpu_budget",
+            "ordinary_seen": "6", "ordinary_samples": "3", "feedback_seen": "0", "feedback_samples": "0",
+            "mixed_seen": "0", "mixed_samples": "0", "utility_seen": "0", "utility_samples": "0",
+        }]
+        capped = ",".join(f"{key * 8 + 2:x}:1:6" for key in range(8))
+        logs = [
+            prefix + "close=feedback_change ordinary_states=40102:3:90 unclassified_ordinary_draws=0 unclassified_ordinary_indices=0",
+            prefix + "close=target_change ordinary_states=40102:2:60,3:1:2 unclassified_ordinary_draws=0 unclassified_ordinary_indices=0",
+            prefix + f"close=submit ordinary_states={capped} unclassified_ordinary_draws=1 unclassified_ordinary_indices=9",
+        ]
+        cohort = analyze(logs, rows)["cohorts"]["over_60_hz_gpu_budget"]
+        ordinary = cohort["stages"]["ordinary"]["ordinary_draw_states"]
+        self.assertEqual(ordinary["estimated_unclassified_input_indices_per_frame"], 18)
+        self.assertEqual(ordinary["states"][0]["estimated_input_indices_per_frame"], 300)
+        self.assertEqual(ordinary["states"][0]["primitive_class"], "triangle")
+        self.assertTrue(ordinary["states"][0]["shader_linear_filter"])
+        self.assertTrue(ordinary["states"][0]["fixed_blend_enabled"])
+        group = ordinary["pass_groups"]["single_state_0x040102"]
+        self.assertEqual(group["estimated_whole_pass_ms_per_frame"], 2)
+        self.assertEqual(group["close_reasons"]["feedback_change"]["samples"], 1)
+        self.assertEqual(ordinary["pass_groups"]["multiple_states"]["samples"], 1)
+        self.assertEqual(ordinary["pass_groups"]["capped"]["samples"], 1)
+        with self.assertRaisesRegex(ValueError, "Invalid ordinary draw totals"):
+            analyze([*logs[:2], logs[2].replace("ordinary_draws=1", "ordinary_draws=0")], rows)
+
     def test_load_area_and_close_cost_scale_with_sampled_passes(self):
         log = [
             "gpu_pass_traffic frame=1 submit=10 stage=feedback gpu_ns=3000000 width=1000 height=500 "

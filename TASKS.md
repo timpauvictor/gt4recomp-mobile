@@ -4049,3 +4049,9 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Branch:** `task/221-retroid-triangle-bounds`, based on TASK-220.
 - **Acceptance:** Count cohort-level aggregate intersections, constituent-disjoint intersections and capped cases in the 2x replay without changing batching.
 - **Result:** The 2x replay joined 3,386 frames. In the over-budget cohort, 11.56% of sampled dominant triangle splits (1,551 of 13,415) were disjoint at the existing boundaries, with none capped. Batching stayed unchanged.
+
+### TASK-222 — Retroid ordinary render-pass states (2026-11-29)
+
+- **Branch:** `task/222-retroid-ordinary-pass-states`, based on TASK-221.
+- **Acceptance:** Attribute ordinary draw states, input indices, and whole-pass time by GPU cohort and close reason in the 2x replay.
+- **Result:** On 3,403 joined 2x replay frames, ordinary passes closed by a same-target feedback change account for 2.05 ms of the 2.21 ms ordinary-pass increase on over-budget frames. Draw-state counts and timing point to more passes, with no single measured shader cost isolated.

@@ -334,6 +334,13 @@ private:
 		u8 preliminary_overlap = 0;
 	};
 
+	struct GpuOrdinaryDrawState
+	{
+		u32 key = 0;
+		u32 draws = 0;
+		u64 indices = 0;
+	};
+
 	struct GpuPassTrafficSample
 	{
 		RenderPassCacheKey policy{};
@@ -345,6 +352,9 @@ private:
 		u32 color_barrier_calls = 0;
 		u32 depth_barrier_calls = 0;
 		std::array<GpuSplitDrawState, 8> split_states{};
+		std::array<GpuOrdinaryDrawState, 8> ordinary_states{};
+		u32 unclassified_ordinary_draws = 0;
+		u64 unclassified_ordinary_indices = 0;
 		GSHWDrawConfig::TriangleBoundTraffic dominant_triangle_bounds;
 		u32 unclassified_split_draws = 0;
 		u32 unclassified_split_subdraws = 0;

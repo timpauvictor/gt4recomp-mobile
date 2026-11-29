@@ -1,3 +1,10 @@
+## Retroid ordinary render-pass states (2026-11-29)
+
+Same-target feedback changes closed ordinary passes accounting for
+2.05 ms of the 2.21 ms ordinary-pass time increase on over-budget 2x replay
+frames. The largest single-state group grew in pass count while its mean
+time per pass stayed near 0.13 ms. [Device results](journal/2026-11-29.md#retroid-ordinary-render-pass-states)
+
 ## Retroid dominant triangle overlap bounds (2026-11-29)
 
 In the 2x replay, 11.56% of sampled split boundaries in the dominant

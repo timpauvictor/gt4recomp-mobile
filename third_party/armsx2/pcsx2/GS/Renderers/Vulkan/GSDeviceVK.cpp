@@ -2039,6 +2039,18 @@ void GSDeviceVK::LogGpuPassTraffic(const FrameResources& resources, u32 sample, 
 		split_states.push_back('-');
 	split_states.push_back('\0');
 
+	fmt::memory_buffer ordinary_states;
+	for (const GpuOrdinaryDrawState& state : traffic.ordinary_states)
+	{
+		if (state.draws == 0)
+			break;
+		fmt::format_to(std::back_inserter(ordinary_states), "{}{:x}:{}:{}", ordinary_states.size() ? "," : "",
+			state.key, state.draws, state.indices);
+	}
+	if (ordinary_states.size() == 0)
+		ordinary_states.push_back('-');
+	ordinary_states.push_back('\0');
+
 	constexpr std::array reasons{
 		"other", "submit", "target_change", "feedback_change", "layout_transition", "copy", "pass_replaced", "present"};
 	__android_log_print(ANDROID_LOG_INFO, GSVulkanGPUFrameTiming::kLogTag,
@@ -2047,7 +2059,8 @@ void GSDeviceVK::LogGpuPassTraffic(const FrameResources& resources, u32 sample, 
 		" stencil_load=%d stencil_store=%d declared_feedback=%u close=%s"
 		" one_barrier_draws=%u full_barrier_draws=%u full_barrier_subdraws=%u color_barrier_calls=%u depth_barrier_calls=%u"
 		" split_states=%s unclassified_split_draws=%u unclassified_split_subdraws=%u"
-		" dominant_bound_hits=%u dominant_bound_disjoint=%u dominant_bound_capped=%u",
+		" dominant_bound_hits=%u dominant_bound_disjoint=%u dominant_bound_capped=%u"
+		" ordinary_states=%s unclassified_ordinary_draws=%u unclassified_ordinary_indices=%" PRIu64,
 		resources.gpu_timing_frame, resources.fence_counter,
 		stage_names[static_cast<size_t>(resources.gpu_scene_samples[sample])], gpu_ns, traffic.width, traffic.height,
 		traffic.policy_known ? static_cast<int>(color) : -1, traffic.policy_known ? static_cast<int>(depth) : -1,
@@ -2060,7 +2073,8 @@ void GSDeviceVK::LogGpuPassTraffic(const FrameResources& resources, u32 sample, 
 		traffic.color_barrier_calls, traffic.depth_barrier_calls, split_states.data(),
 		traffic.unclassified_split_draws, traffic.unclassified_split_subdraws,
 		traffic.dominant_triangle_bounds.aggregate_hits, traffic.dominant_triangle_bounds.disjoint,
-		traffic.dominant_triangle_bounds.capped);
+		traffic.dominant_triangle_bounds.capped, ordinary_states.data(),
+		traffic.unclassified_ordinary_draws, traffic.unclassified_ordinary_indices);
 }
 
 void GSDeviceVK::ReadGpuScene(u32 index, const std::array<u64, 2>& bounds)
@@ -5174,6 +5188,33 @@ void GSDeviceVK::Draw(const GSHWDrawConfig& config, int offset, int count)
 		{
 			resources.gpu_renderpass_feedback_draw |= feedback;
 			resources.gpu_renderpass_ordinary_draw |= !feedback;
+			const u32 sample = resources.gpu_renderpass_sample_slot;
+			if (!feedback && m_gpu_pass_traffic_requested && sample != GPU_SCENE_SAMPLES)
+			{
+				GpuPassTrafficSample& traffic = resources.gpu_pass_traffic[sample];
+				const u32 key = config.traffic_primitive_class | (ps.tfx << 3) | (ps.pal_fmt << 6) |
+					(ps.ltf << 8) | (ps.point_sampler << 9) | (static_cast<u32>(ps.atst) << 10) |
+					(ps.fog << 13) | (ps.shuffle << 14) | (ps.channel << 15) |
+					(static_cast<u32>(m_pipeline_selector.bs.enable) << 18) |
+					(ps.manual_lod << 19) | (ps.automatic_lod << 20) | (ps.no_color << 21);
+				bool recorded = false;
+				for (GpuOrdinaryDrawState& state : traffic.ordinary_states)
+				{
+					if (state.draws == 0 || state.key == key)
+					{
+						state.key = key;
+						++state.draws;
+						state.indices += count;
+						recorded = true;
+						break;
+					}
+				}
+				if (!recorded)
+				{
+					++traffic.unclassified_ordinary_draws;
+					traffic.unclassified_ordinary_indices += count;
+				}
+			}
 		}
 	}
 	GpuSceneScope scene_timing(*this, feedback ? GpuSceneStage::Feedback : GpuSceneStage::Ordinary);
