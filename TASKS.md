@@ -3991,3 +3991,8 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Branch:** `task/211-retroid-handoff-timing`, based on TASK-210.
 - **Acceptance:** Identify measured graphics and Vulkan contributors before Android buffer delivery. Contrast replay runs with and without the tracing and periodic telemetry to bound observer overhead.
 - **Result:** Device comparison identifies the periodic ADB sampler as the largest capture cost and reproduces Vulkan pre-enqueue delays with the sampler off.
+
+### TASK-212 — Identify Retroid Vulkan wake dependencies (2026-11-29)
+
+- **Branch:** `task/212-retroid-fence-waits`, based on TASK-211.
+- **Result:** A second no-sampler replay reproduced the Mali worker wake during present and game-process Binder wakes during acquire. The Perfetto producer failed to enable the three requested DMA fence events.

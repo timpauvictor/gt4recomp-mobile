@@ -1,3 +1,10 @@
+## Retroid Vulkan wake dependencies (2026-11-29)
+
+Two no-sampler traces identify the Mali backend worker as the waker before
+enqueue and the game process's Binder threads as the wakers in acquire.
+Exact fence linkage remains unavailable from the device Perfetto capture.
+See the [investigation](journal/2026-11-29.md#retroid-vulkan-wait-dependencies).
+
 ## Retroid graphics handoff and measurement overhead (2026-11-29)
 
 Disabling periodic ADB sampling improved the two-frame 2x Vulkan replay
