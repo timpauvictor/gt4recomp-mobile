@@ -1060,7 +1060,8 @@ bool GSDeviceVK::CreateDevice(VkSurfaceKHR surface, bool enable_validation_layer
 		m_spinning_supported = false;
 	}
 
-	if (GSVulkanGPUFrameTiming::Requested())
+	m_gpu_pass_timing_requested = GSVulkanGPUFrameTiming::PassTimingRequested();
+	if (GSVulkanGPUFrameTiming::Requested() || m_gpu_pass_timing_requested)
 	{
 		m_gpu_frame_timing_enabled = m_gpu_timing_supported;
 		m_gpu_timestamp_valid_bits = queue_family_properties[m_graphics_queue_family_index].timestampValidBits;
@@ -1469,6 +1470,20 @@ bool GSDeviceVK::CreateGlobalDescriptorPool()
 		}
 	}
 
+#ifdef __ANDROID__
+	if (m_gpu_frame_timing_enabled && m_gpu_pass_timing_requested)
+	{
+		const VkQueryPoolCreateInfo query_create_info = {VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, nullptr, 0,
+			VK_QUERY_TYPE_TIMESTAMP, NUM_COMMAND_BUFFERS * GPU_PASS_MARKERS, 0};
+		const VkResult pass_result = vkCreateQueryPool(m_device, &query_create_info, nullptr, &m_gpu_pass_query_pool);
+		if (pass_result != VK_SUCCESS)
+			m_gpu_pass_query_pool = VK_NULL_HANDLE;
+		__android_log_print(ANDROID_LOG_INFO, GSVulkanGPUFrameTiming::kLogTag,
+			"gpu_pass_config enabled=%u limit=%u copy_budget=%u",
+			static_cast<unsigned>(m_gpu_pass_query_pool != VK_NULL_HANDLE), GPU_PASS_MARKERS, GPU_PASS_COPY_BUDGET);
+	}
+#endif
+
 	if (m_gpu_pipeline_statistics_supported)
 	{
 		const VkQueryPoolCreateInfo query_create_info = {
@@ -1819,11 +1834,102 @@ std::vector<std::string> GSDeviceVK::GetExtendedStats() const
 	return lines;
 }
 
+#ifdef __ANDROID__
+GSDeviceVK::GpuPassScope::GpuPassScope(GSDeviceVK& device, GpuPass stage)
+	: m_owner(device), m_previous(device.m_gpu_pass)
+{
+	if (device.m_gpu_pass_query_pool == VK_NULL_HANDLE || stage == m_previous)
+		return;
+	if (stage == GpuPass::Copy)
+	{
+		FrameResources& resources = device.m_frame_resources[device.m_current_frame];
+		if (resources.gpu_pass_copies >= GPU_PASS_COPY_BUDGET)
+		{
+			++resources.gpu_pass_copies_skipped;
+			return;
+		}
+		++resources.gpu_pass_copies;
+	}
+	m_active = true;
+	device.SetGpuPass(stage);
+}
+
+GSDeviceVK::GpuPassScope::~GpuPassScope()
+{
+	if (m_active)
+		m_owner.SetGpuPass(m_previous);
+}
+
+void GSDeviceVK::SetGpuPass(GpuPass stage)
+{
+	if (m_gpu_pass_query_pool == VK_NULL_HANDLE || stage == m_gpu_pass)
+		return;
+	m_gpu_pass = stage;
+	FrameResources& resources = m_frame_resources[m_current_frame];
+	if (resources.timestamp_query_state != QueryState::Querying || resources.gpu_pass_capped)
+		return;
+	const u32 marker = resources.gpu_pass_markers++;
+	// Reserve the last marker to start an explicitly unclassified tail.
+	resources.gpu_pass_capped = marker == GPU_PASS_MARKERS - 1;
+	resources.gpu_pass_stages[marker + 1] = resources.gpu_pass_capped ? GpuPass::Unclassified : stage;
+	vkCmdWriteTimestamp(m_current_command_buffer, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, m_gpu_pass_query_pool,
+		m_current_frame * GPU_PASS_MARKERS + marker);
+}
+
+void GSDeviceVK::ReadGpuPasses(u32 index, const std::array<u64, 2>& bounds)
+{
+	if (m_gpu_pass_query_pool == VK_NULL_HANDLE)
+		return;
+	const FrameResources& resources = m_frame_resources[index];
+	const u32 count = resources.gpu_pass_markers;
+	std::array<u64, GPU_PASS_MARKERS> timestamps;
+	if (count != 0 && vkGetQueryPoolResults(m_device, m_gpu_pass_query_pool, index * GPU_PASS_MARKERS, count,
+		count * sizeof(u64), timestamps.data(), sizeof(u64), VK_QUERY_RESULT_64_BIT) != VK_SUCCESS)
+		return;
+
+	std::array<u64, static_cast<size_t>(GpuPass::Count)> totals{};
+	u64 remaining = GSVulkanGPUFrameTiming::TickDelta(bounds[0], bounds[1], m_gpu_timestamp_valid_bits);
+	u64 start = bounds[0];
+	for (u32 i = 0; i <= count; i++)
+	{
+		const u64 end = i < count ? timestamps[i] : bounds[1];
+		const u64 elapsed = GSVulkanGPUFrameTiming::TickDelta(start, end, m_gpu_timestamp_valid_bits);
+		if (elapsed > remaining)
+			return;
+		remaining -= elapsed;
+		totals[static_cast<size_t>(resources.gpu_pass_stages[i])] += elapsed;
+		start = end;
+	}
+
+	const auto ns = [this, &totals](GpuPass stage) {
+		return totals[static_cast<size_t>(stage)] * static_cast<double>(m_device_properties.limits.timestampPeriod);
+	};
+	__android_log_print(ANDROID_LOG_INFO, GSVulkanGPUFrameTiming::kLogTag,
+		"gpu_pass frame=%" PRIu64 " submit=%" PRIu64 " scene_ns=%.1f copy_ns=%.1f merge_ns=%.1f"
+		" deinterlace_ns=%.1f present_ns=%.1f unclassified_ns=%.1f markers=%u copy_skipped=%u capped=%u",
+		resources.gpu_timing_frame, resources.fence_counter, ns(GpuPass::Scene), ns(GpuPass::Copy),
+		ns(GpuPass::Merge), ns(GpuPass::Deinterlace), ns(GpuPass::Present), ns(GpuPass::Unclassified),
+		count, resources.gpu_pass_copies_skipped, static_cast<unsigned>(resources.gpu_pass_capped));
+}
+#endif
+
 void GSDeviceVK::StartGPUTiming(u32 index)
 {
 	if (m_gpu_timing_enabled || m_gpu_frame_timing_enabled || m_spin_timer)
 	{
 		FrameResources& resources = m_frame_resources[index];
+#ifdef __ANDROID__
+		if (m_gpu_pass_query_pool != VK_NULL_HANDLE)
+		{
+			resources.gpu_pass_stages[0] = m_gpu_pass;
+			resources.gpu_pass_markers = 0;
+			resources.gpu_pass_copies = 0;
+			resources.gpu_pass_copies_skipped = 0;
+			resources.gpu_pass_capped = false;
+			vkCmdResetQueryPool(resources.command_buffers[1], m_gpu_pass_query_pool,
+				index * GPU_PASS_MARKERS, GPU_PASS_MARKERS);
+		}
+#endif
 		vkCmdResetQueryPool(resources.command_buffers[1], m_timestamp_query_pool, index * 2, 2);
 		vkCmdWriteTimestamp(
 			resources.command_buffers[1], VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, m_timestamp_query_pool, index * 2);
@@ -1872,6 +1978,7 @@ void GSDeviceVK::ReadGPUTiming(u32 index)
 					resources.gpu_timing_frame, resources.fence_counter, resources.gpu_timing_submit_ns,
 					timestamps[0], timestamps[1], gpu_ns, static_cast<unsigned>(resources.gpu_timing_ends_frame),
 					static_cast<unsigned>(resources.init_buffer_used));
+				ReadGpuPasses(index, timestamps);
 			}
 #endif
 			// if we didn't write the timestamp at the start of the cmdbuffer (just enabled timing), the first TS will be zero
@@ -3611,6 +3718,9 @@ GSDevice::PresentResult GSDeviceVK::DoBeginPresent(bool frame_skip)
 		}
 	}
 
+#ifdef __ANDROID__
+	SetGpuPass(GpuPass::Present);
+#endif
 	VkCommandBuffer cmdbuffer = GetCurrentCommandBuffer();
 
 	// Swap chain images start in undefined
@@ -3727,6 +3837,10 @@ void GSDeviceVK::EndPresent()
 	}
 
 	SubmitCommandBuffer(m_swap_chain.get());
+#ifdef __ANDROID__
+	// The present segment runs through the submission's final timestamp.
+	m_gpu_pass = GpuPass::Scene;
+#endif
 	MoveToNextCommandBuffer();
 
 	InvalidateCachedState();
@@ -4893,6 +5007,9 @@ void GSDeviceVK::DoCopyRect(GSTexture* sTex, GSTexture* dTex, const GSVector4i& 
 
 	EndRenderPass();
 
+#ifdef __ANDROID__
+	GpuPassScope gpu_pass(*this, GpuPass::Copy);
+#endif
 	sTexVK->SetUseFenceCounter(GetCurrentFenceCounter());
 	dTexVK->SetUseFenceCounter(GetCurrentFenceCounter());
 	sTexVK->TransitionToLayout(
@@ -5329,6 +5446,10 @@ void GSDeviceVK::DoMerge(GSTexture* sTex[3], GSVector4* sRect, GSTexture* dTex, 
 	// Note: background color is also used when outside of the unit rectangle area
 	EndRenderPass();
 
+#ifdef __ANDROID__
+	GpuPassScope gpu_pass(*this, GpuPass::Merge);
+#endif
+
 	// transition everything before starting the new render pass
 	const bool has_input_0 = (sTex[0] &&
 		(sTex[0]->GetState() == GSTexture::State::Dirty || (sTex[0]->GetState() == GSTexture::State::Cleared || sTex[0]->GetClearColor() != 0)));
@@ -5446,6 +5567,9 @@ void GSDeviceVK::DoInterlace(GSTexture* sTex, const GSVector4& sRect, GSTexture*
 	const GSVector4i dtex_rc = dTex->GetRect();
 	const GSVector4i clamped_rc = rc.rintersect(dtex_rc);
 	EndRenderPass();
+#ifdef __ANDROID__
+	GpuPassScope gpu_pass(*this, GpuPass::Deinterlace);
+#endif
 	OMSetRenderTargets(dTex, nullptr, clamped_rc);
 	SetUtilityTexture(sTex, filter == Biln ? m_linear_sampler : m_point_sampler);
 	BeginRenderPassForStretchRect(static_cast<GSTextureVK*>(dTex), dTex->GetRect(), clamped_rc, false);
@@ -7559,6 +7683,11 @@ void GSDeviceVK::DestroyResources()
 
 	if (m_timestamp_query_pool != VK_NULL_HANDLE)
 		vkDestroyQueryPool(m_device, m_timestamp_query_pool, nullptr);
+
+#ifdef __ANDROID__
+	if (m_gpu_pass_query_pool != VK_NULL_HANDLE)
+		vkDestroyQueryPool(m_device, m_gpu_pass_query_pool, nullptr);
+#endif
 
 	if (m_pipeline_statistics_query_pool != VK_NULL_HANDLE)
 		vkDestroyQueryPool(m_device, m_pipeline_statistics_query_pool, nullptr);

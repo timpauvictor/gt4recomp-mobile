@@ -358,6 +358,24 @@ private:
 		Ready,
 	};
 
+#ifdef __ANDROID__
+	enum class GpuPass : u8 { Scene, Copy, Merge, Deinterlace, Present, Unclassified, Count };
+	static constexpr u32 GPU_PASS_MARKERS = 32;
+	static constexpr u32 GPU_PASS_COPY_BUDGET = 8;
+
+	class GpuPassScope
+	{
+	public:
+		GpuPassScope(GSDeviceVK& device, GpuPass stage);
+		~GpuPassScope();
+
+	private:
+		GSDeviceVK& m_owner;
+		GpuPass m_previous;
+		bool m_active = false;
+	};
+#endif
+
 	struct FrameResources
 	{
 		// [0] - Init (upload) command buffer, [1] - draw command buffer
@@ -387,6 +405,11 @@ private:
 		u64 gpu_timing_frame = 0;
 		u64 gpu_timing_submit_ns = 0;
 		bool gpu_timing_ends_frame = false;
+		std::array<GpuPass, GPU_PASS_MARKERS + 1> gpu_pass_stages{};
+		u32 gpu_pass_markers = 0;
+		u32 gpu_pass_copies = 0;
+		u32 gpu_pass_copies_skipped = 0;
+		bool gpu_pass_capped = false;
 #endif
 		QueryState timestamp_query_state = QueryState::None;
 		QueryState pipeline_statistics_query = QueryState::None;
@@ -460,7 +483,12 @@ private:
 	bool m_gpu_timing_supported = false;
 	bool m_gpu_frame_timing_enabled = false;
 #ifdef __ANDROID__
+	VkQueryPool m_gpu_pass_query_pool = VK_NULL_HANDLE;
+	GpuPass m_gpu_pass = GpuPass::Scene;
+	bool m_gpu_pass_timing_requested = false;
 	u32 m_gpu_timestamp_valid_bits = 0;
+	void SetGpuPass(GpuPass stage);
+	void ReadGpuPasses(u32 index, const std::array<u64, 2>& bounds);
 	u64 m_gpu_timing_frame = 1;
 #endif
 

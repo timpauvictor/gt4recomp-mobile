@@ -1,3 +1,10 @@
+## Retroid Vulkan GPU stage timing (2026-11-29)
+
+Scene/default work accounted for 95% of measured GPU time on frames that
+exceeded the 60 Hz budget at 2x Vulkan. Explicit merge and presentation
+draws were small. See the
+[stage breakdown](journal/2026-11-29.md#retroid-vulkan-gpu-stage-timings).
+
 ## Retroid per-frame Vulkan GPU timing (2026-11-29)
 
 At 2x Vulkan, 3,441 handoffs linked to GPU timestamps. The GPU span median

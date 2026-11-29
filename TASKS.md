@@ -4002,3 +4002,9 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Branch:** `task/213-retroid-gpu-frame-timing`, based on TASK-212.
 - **Acceptance:** Collect nonblocking GPU query results grouped by frame and correlate with host present and Android handoff at 2x Vulkan.
 - **Result:** Device run matched 3,441 complete GPU frame groups. Long pre-enqueue waits were concentrated on frames with long GPU query spans.
+
+### TASK-214 — Retroid Vulkan GPU stage timings (2026-11-29)
+
+- **Branch:** `task/214-retroid-gpu-pass-timing`, based on TASK-213.
+- **Acceptance:** Break the GPU timestamp span down by rendering stage for the Laguna Seca replay at 2x Vulkan. Validate complete frame groups and identify the largest measured stage on frames over the 60 Hz GPU budget.
+- **Result:** Device replay matched 3,450 complete stage partitions. Scene/default accounted for 95.07% of measured GPU time over budget and 91.39% in the subset without skipped copies.

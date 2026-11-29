@@ -18,6 +18,11 @@ inline bool Requested()
 	const char* value = std::getenv("GT4_VULKAN_GPU_FRAME_TIMING");
 	return value && value[0] == '1' && value[1] == '\0';
 }
+inline bool PassTimingRequested()
+{
+	const char* value = std::getenv("GT4_VULKAN_GPU_PASS_TIMING");
+	return value && value[0] == '1' && value[1] == '\0';
+}
 #endif
 
 // Only the low timestampValidBits bits are meaningful. Unsigned subtraction also handles a full-width wrap.
