@@ -363,7 +363,7 @@ private:
 	static constexpr u32 GPU_PASS_MARKERS = 32;
 	static constexpr u32 GPU_PASS_COPY_BUDGET = 8;
 
-	enum class GpuSceneStage : u8 { Ordinary, Feedback, Target, Count };
+	enum class GpuSceneStage : u8 { Ordinary, Feedback, Target, Mixed, Utility, Count };
 	static constexpr u32 GPU_SCENE_SAMPLES = 32;
 	static constexpr u32 GPU_SCENE_MARKERS = GPU_SCENE_SAMPLES * 2;
 
@@ -430,6 +430,11 @@ private:
 		std::array<u32, static_cast<size_t>(GpuSceneStage::Count)> gpu_scene_seen{};
 		u32 gpu_scene_count = 0;
 		u32 gpu_scene_missed = 0;
+		bool gpu_renderpass_active = false;
+		bool gpu_renderpass_ordinary_draw = false;
+		bool gpu_renderpass_feedback_draw = false;
+		u32 gpu_renderpass_declared_seen = 0;
+		u32 gpu_renderpass_sample_slot = GPU_SCENE_SAMPLES;
 #endif
 		QueryState timestamp_query_state = QueryState::None;
 		QueryState pipeline_statistics_query = QueryState::None;
@@ -507,8 +512,12 @@ private:
 	GpuPass m_gpu_pass = GpuPass::Scene;
 	bool m_gpu_pass_timing_requested = false;
 	bool m_gpu_scene_timing_requested = false;
+	bool m_gpu_renderpass_timing_requested = false;
 	VkQueryPool m_gpu_scene_query_pool = VK_NULL_HANDLE;
 	u64 m_gpu_scene_op_ordinal = 0;
+	u32 StartGpuSceneSample(FrameResources& resources);
+	void BeginGpuRenderPassTiming();
+	void EndGpuRenderPassTiming();
 	void ReadGpuScene(u32 index, const std::array<u64, 2>& bounds);
 	u32 m_gpu_timestamp_valid_bits = 0;
 	void SetGpuPass(GpuPass stage);

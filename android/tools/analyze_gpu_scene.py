@@ -9,32 +9,36 @@ import math
 from pathlib import Path
 import re
 
-KINDS = ("ordinary", "feedback", "target")
+DRAW_KINDS = ("ordinary", "feedback", "target")
+PASS_KINDS = ("ordinary", "feedback", "mixed", "utility")
 NS_PER_MS = 1_000_000
 
 
-def read_submissions(lines):
+def read_submissions(lines, record_name="gpu_scene", kinds=DRAW_KINDS):
     samples = {}
+    pattern = re.compile(rf"\b{record_name}\s+(.*)")
     for line in lines:
-        match = re.search(r"\bgpu_scene\s+(.*)", line)
+        match = pattern.search(line)
         if not match:
             continue
         values = dict(re.findall(r"(\w+)=([^\s]+)", match[1]))
         key = int(values["frame"]), int(values["submit"])
         operations = {}
-        for kind in KINDS:
+        for kind in kinds:
             elapsed = float(values[f"{kind}_ns"])
             seen = int(values[f"{kind}_seen"])
             count = int(values[f"{kind}_sampled"])
             if not math.isfinite(elapsed) or elapsed < 0 or not 0 <= count <= seen:
                 raise ValueError(f"Invalid scene sample for frame {key[0]} submit {key[1]}")
             operations[kind] = (elapsed, seen, count)
-        samples[key] = (operations, int(values["marker_missed"]))
+        samples[key] = (operations, int(values["marker_missed"]), int(values.get("feedback_declared_seen", 0)))
     return samples
 
 
-def analyze(lines, frame_rows):
-    submissions = read_submissions(lines)
+def analyze(lines, frame_rows, *, whole_render_passes=False):
+    kinds = PASS_KINDS if whole_render_passes else DRAW_KINDS
+    record = "gpu_renderpass" if whole_render_passes else "gpu_scene"
+    submissions = read_submissions(lines, record, kinds)
     groups = defaultdict(list)
     summary = {
         "scene_submit_rows": len(submissions),
@@ -42,6 +46,8 @@ def analyze(lines, frame_rows):
         "frames_missing_scene_rows": 0,
         "frames_with_marker_misses": 0,
     }
+    if whole_render_passes:
+        summary["feedback_declared_passes_seen"] = 0
     per_frame = []
     for row in frame_rows:
         frame = int(row["frame"])
@@ -51,15 +57,17 @@ def analyze(lines, frame_rows):
             summary["frames_missing_scene_rows"] += 1
             continue
         summary["matched_frames"] += 1
-        misses = sum(missed for _, missed in records)
+        misses = sum(missed for _, missed, _ in records)
+        if whole_render_passes:
+            summary["feedback_declared_passes_seen"] += sum(declared for _, _, declared in records)
         totals = {
-            kind: tuple(sum(operations[kind][i] for operations, _ in records) for i in range(3))
-            for kind in KINDS
+            kind: tuple(sum(operations[kind][i] for operations, _, _ in records) for i in range(3))
+            for kind in kinds
         }
         per_frame.append({
             **row,
             "scene_marker_misses": misses,
-            **{f"{kind}_{name}": totals[kind][i] for kind in KINDS
+            **{f"{kind}_{name}": totals[kind][i] for kind in kinds
                for i, name in enumerate(("sample_ns", "seen", "samples"))},
         })
         if misses:
@@ -70,7 +78,7 @@ def analyze(lines, frame_rows):
     summary["cohorts"] = {}
     for name, rows in sorted(groups.items()):
         operations = {}
-        for kind in KINDS:
+        for kind in kinds:
             elapsed, seen, count = (sum(values[kind][i] for _, values in rows) for i in range(3))
             operations[kind] = {
                 "seen": seen,
@@ -90,15 +98,17 @@ def analyze(lines, frame_rows):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run", type=Path)
+    parser.add_argument("--whole-render-passes", action="store_true", help="Analyze complete Vulkan render passes")
     args = parser.parse_args()
+    output_name = "gpu-renderpass-per-frame.csv" if args.whole_render_passes else "gpu-scene-per-frame.csv"
     try:
         with (args.run / "telemetry/vulkan-gpu-frames.log").open(encoding="utf-8") as log, (
             args.run / "gpu-per-pass.csv"
         ).open(encoding="utf-8", newline="") as source:
-            summary, rows = analyze(log, csv.DictReader(source))
+            summary, rows = analyze(log, csv.DictReader(source), whole_render_passes=args.whole_render_passes)
         if not rows:
             raise ValueError("No complete frame groups matched the scene timing log")
-        with (args.run / "gpu-scene-per-frame.csv").open("w", encoding="utf-8", newline="") as output:
+        with (args.run / output_name).open("w", encoding="utf-8", newline="") as output:
             writer = csv.DictWriter(output, fieldnames=list(rows[0]))
             writer.writeheader()
             writer.writerows(rows)

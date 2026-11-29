@@ -33,5 +33,21 @@ class GPUSceneTimingTest(unittest.TestCase):
         self.assertIsNone(cohort["operations"]["target"]["estimated_ms_per_frame"])
 
 
+    def test_whole_pass_mode_keeps_mixed_and_feedback_only_separate(self):
+        log = [
+            "gpu_renderpass frame=1 submit=10 ordinary_ns=2000000 feedback_ns=3000000 mixed_ns=8000000 "
+            "utility_ns=500000 ordinary_seen=2 ordinary_sampled=1 feedback_seen=1 feedback_sampled=1 "
+            "mixed_seen=1 mixed_sampled=1 utility_seen=2 utility_sampled=1 feedback_declared_seen=2 marker_missed=0",
+        ]
+        frames = [{"frame": "1", "first_submit": "10", "last_submit": "10",
+                   "scene_ms": "17", "gpu_cohort": "over_60_hz_gpu_budget"}]
+        report, rows = analyze(log, frames, whole_render_passes=True)
+        self.assertEqual(report["feedback_declared_passes_seen"], 2)
+        self.assertEqual(rows[0]["mixed_seen"], 1)
+        operations = report["cohorts"]["over_60_hz_gpu_budget"]["operations"]
+        self.assertEqual(operations["mixed"]["estimated_ms_per_frame"], 8)
+        self.assertEqual(operations["feedback"]["estimated_ms_per_frame"], 3)
+
+
 if __name__ == "__main__":
     unittest.main()

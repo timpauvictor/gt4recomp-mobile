@@ -1,3 +1,10 @@
+## Retroid whole Vulkan render-pass timing (2026-11-29)
+
+Outside-pass timestamps show that feedback-only and ordinary-only passes
+account for most GPU time on over-budget 2x Vulkan frames. Feedback-only
+was the larger contributor in the measured replay. See the
+[whole-pass results](journal/2026-11-29.md#retroid-whole-vulkan-render-pass-timing).
+
 ## Retroid scene operation timing (2026-11-29)
 
 Sparse per-draw timestamps captured only a small share of the enclosing

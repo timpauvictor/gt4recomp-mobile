@@ -29,16 +29,22 @@ inline bool SceneTimingRequested()
 	const char* value = std::getenv("GT4_VULKAN_GPU_SCENE_TIMING");
 	return value && value[0] == '1' && value[1] == '\0';
 }
+inline bool RenderPassTimingRequested()
+{
+	const char* value = std::getenv("GT4_VULKAN_GPU_RENDERPASS_TIMING");
+	return value && value[0] == '1' && value[1] == '\0';
+}
 #endif
 
 // Mix the operation ordinal so successive frames do not sample fixed draw positions.
 inline constexpr unsigned kSceneSamplePeriod = 128;
+inline constexpr unsigned kRenderPassSamplePeriod = 8;
 
-constexpr bool SampleSceneOperation(std::uint64_t ordinal)
+constexpr bool SampleSceneOperation(std::uint64_t ordinal, unsigned period = kSceneSamplePeriod)
 {
 	ordinal = (ordinal ^ (ordinal >> 30)) * UINT64_C(0xbf58476d1ce4e5b9);
 	ordinal = (ordinal ^ (ordinal >> 27)) * UINT64_C(0x94d049bb133111eb);
-	return ((ordinal ^ (ordinal >> 31)) & (kSceneSamplePeriod - 1)) == 0;
+	return ((ordinal ^ (ordinal >> 31)) & (period - 1)) == 0;
 }
 
 // Only the low timestampValidBits bits are meaningful. Unsigned subtraction also handles a full-width wrap.

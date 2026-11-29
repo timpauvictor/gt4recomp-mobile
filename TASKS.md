@@ -4014,3 +4014,9 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Branch:** `task/215-retroid-scene-timing`, based on TASK-214.
 - **Acceptance:** Sample ordinary hardware draws, feedback draws, and selected render-target operations at 2x Vulkan and estimate their contributions on over-budget frames.
 - **Result:** Completed device sampling. In-pass draw brackets account for only a small fraction of the enclosing stage; follow up with timestamp endpoints outside each physical pass.
+
+### TASK-216 — Retroid whole Vulkan render-pass timing (2026-11-29)
+
+- **Branch:** `task/216-retroid-whole-renderpass-timing`, based on TASK-215.
+- **Acceptance:** Sample GPU timestamps outside complete Vulkan render passes at 2x and compare ordinary-only, feedback-only, mixed, and utility passes.
+- **Result:** Whole-pass capture measured 9.00 ms feedback-only and 7.95 ms ordinary-only per over-budget frame. Device capture and analyzer checks passed.
