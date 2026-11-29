@@ -1,3 +1,10 @@
+## Retroid GS dump playback baseline (2026-11-29)
+
+Two fresh 2x Vulkan runs of the same fixed Laguna Seca GS dump produced
+matching packet indices, dimensions and pixel SHA-256 for all 34 frames.
+The batching candidate can use this baseline for an on-device parity test.
+[Method and result](journal/2026-11-29.md#retroid-gs-dump-playback-baseline)
+
 ## Retroid GS dump capture for frame parity (2026-11-29)
 
 The private Android renderer captured a checked GS dump during the

@@ -4061,3 +4061,9 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Branch:** `task/223-retroid-gs-parity-capture`, based on TASK-222.
 - **Acceptance:** Trigger a bounded on-device GS dump during the 2x replay and verify the bundle is usable as fixed-input evidence for a subsequent matching-frame renderer comparison.
 - **Result:** Verified a live 2x Laguna Seca GS dump with frozen state and 34 VSync packets. Same-input Android replay and pixel comparison remain open.
+
+### TASK-224 — Retroid GS dump playback baseline (2026-11-29)
+
+- **Branch:** `task/224-retroid-gs-parity-replay`, based on TASK-223.
+- **Acceptance:** Render the same 2x GS dump on the Retroid in two fresh baseline sessions and compare packet indices, dimensions, and hashes for every frame.
+- **Result:** All 34 frames matched across two fresh Mali-G77 Vulkan sessions. The parser rejects incomplete or mismatched runs. The batching candidate remains untested.

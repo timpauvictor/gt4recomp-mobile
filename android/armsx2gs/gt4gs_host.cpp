@@ -17,6 +17,7 @@
 #include "common/MemorySettingsInterface.h"
 #include "common/Path.h"
 #include "common/ProgressCallback.h"
+#include "common/SHA256.h"
 #include "common/StringUtil.h"
 #include "common/Timer.h"
 
@@ -62,6 +63,7 @@
 #include <cinttypes>
 #include <condition_variable>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -90,6 +92,10 @@ std::string s_config_path;
 std::string s_overrides_path;
 std::string s_renderer_name = "OpenGL";
 bool s_log_performance = false;
+std::string s_parity_dump_path;
+u32 s_parity_expected_frames = 0;
+u32 s_parity_frame = 0;
+u32 s_parity_hashes = 0;
 
 std::thread s_cpu_thread;
 std::mutex s_boot_mutex;
@@ -286,8 +292,31 @@ bool CreateSessionFolders() {
   return true;
 }
 
-// Boots the GS-only VM: no BIOS, no disc, no game code -- the CPU provider is the stream replayer, exactly as the
-// Windows gt4-gs frontend does it.
+void HashParityFrame(u32 packet, bool is_vsync) {
+  if (!is_vsync) return;
+  if (s_stopping.load()) {
+    VMManager::SetState(VMState::Stopping);
+    return;
+  }
+
+  const u32 frame = ++s_parity_frame;
+  u32 width = 0, height = 0;
+  std::vector<u32> pixels;
+  // This call queues behind the VSync and waits on the GS thread before returning the native-size frame.
+  if (!MTGS::SaveMemorySnapshot(0, 0, false, true, &width, &height, &pixels) ||
+      width == 0 || height == 0 || pixels.size() != static_cast<size_t>(width) * height) {
+    LogLine("GS parity frame=%u packet=%u snapshot_failed", frame, packet);
+  } else {
+    const std::string hash = SHA256Digest::HashHex(pixels.data(), pixels.size() * sizeof(pixels[0]));
+    ++s_parity_hashes;
+    LogLine("GS parity frame=%u packet=%u size=%ux%u sha256=%s", frame, packet, width, height, hash.c_str());
+  }
+
+  if (frame == s_parity_expected_frames)
+    VMManager::SetState(VMState::Stopping);
+}
+
+// Boot the GS-only VM with live stream records or a fixed graphics dump.
 void CpuThreadMain() {
   bool ok = false;
   std::string why = "CPU thread did not start";
@@ -296,12 +325,22 @@ void CpuThreadMain() {
     GSDumpReplayer::SetIsDumpRunner(true);
 
     VMBootParameters params;
-    params.filename = "gt4gs-inprocess";  // only a name: the VMManager hook routes it to the stream replayer
+    const bool parity = !s_parity_dump_path.empty();
+    params.filename = parity ? s_parity_dump_path : "gt4gs-inprocess";
     params.disable_achievements_hardcore_mode = true;
 
     Error boot_error;
     const VMBootResult result = VMManager::Initialize(params, &boot_error);
     if (result == VMBootResult::StartupSuccess) {
+      const u32 expected_parity_frames = parity ? GSDumpReplayer::GetDumpFrameCount() : 0;
+      if (parity) {
+        s_parity_expected_frames = expected_parity_frames;
+        s_parity_frame = 0;
+        s_parity_hashes = 0;
+        GSDumpReplayer::SetLoopCount(1);
+        GSDumpReplayer::SetPacketHook(HashParityFrame);
+        LogLine("GS parity start expected_frames=%u", expected_parity_frames);
+      }
       ok = true;
       s_booted.store(true);
       {
@@ -310,9 +349,16 @@ void CpuThreadMain() {
       }
       s_boot_cv.notify_all();
 
-      VMManager::SetState(VMState::Running);
-      if (g_gs_device) g_gs_device->SetGPUTimingEnabled(true);
-      while (VMManager::GetState() == VMState::Running) VMManager::Execute();
+      if (!parity || expected_parity_frames != 0) {
+        VMManager::SetState(VMState::Running);
+        if (!parity && g_gs_device) g_gs_device->SetGPUTimingEnabled(true);
+        while (VMManager::GetState() == VMState::Running) VMManager::Execute();
+      }
+      if (parity) {
+        GSDumpReplayer::SetPacketHook(nullptr);
+        LogLine("GS parity end expected_frames=%u observed_frames=%u hashed_frames=%u",
+                expected_parity_frames, s_parity_frame, s_parity_hashes);
+      }
       VMManager::Shutdown(false);
       LogLine("GS session ended: %llu frames", static_cast<unsigned long long>(GetFrameNumber()));
     } else {
@@ -747,9 +793,18 @@ int gt4gs_start(const Gt4gsStartInfo *info) {
   const bool queue_timing = s_settings.GetBoolValue("GT4GS", "QueueTiming", false);
   const std::uint32_t frames_in_flight = s_settings.GetStringValue("GT4GS", "FramesInFlight") == "3"
                                            ? 3 : QueueSource::kDefaultFramesInFlight;
-  s_source = std::make_unique<QueueSource>(s_serial, queue_timing, frames_in_flight);
-  LogLine("graphics transport frames in flight: %" PRIu32, frames_in_flight);
-  if (queue_timing) LogLine("queue timing enabled (60 posted VSyncs per report)");
+  s_parity_dump_path.clear();
+  const char *const parity = std::getenv("GT4_GS_PARITY_REPLAY");
+  if (parity && std::strcmp(parity, "1") == 0) {
+    s_parity_dump_path = Path::Combine(s_data_root, "gt4-parity-input.gs.zst");
+    s_source.reset();
+    s_stopping.store(false);
+    LogLine("GS parity input: %s", s_parity_dump_path.c_str());
+  } else {
+    s_source = std::make_unique<QueueSource>(s_serial, queue_timing, frames_in_flight);
+    LogLine("graphics transport frames in flight: %" PRIu32, frames_in_flight);
+    if (queue_timing) LogLine("queue timing enabled (60 posted VSyncs per report)");
+  }
   SetStream(s_source.get(), s_renderer_name.c_str(), kVersion);
 
   gt4gs::host::SetNativeWindow(info->native_window, info->surface_width, info->surface_height);
@@ -855,12 +910,14 @@ void gt4gs_display_aspect(int fill, uint32_t ratio_millionths) {
 }
 
 void gt4gs_finish(void) {
-  if (!s_started.load() || s_finished.load()) {
-    s_started.store(false);
-    return;
-  }
+  if (!s_started.load()) return;
   LogLine("finishing");
-  if (s_source != nullptr) s_source->PushShutdown();
+  if (!s_finished.load()) {
+    if (s_source != nullptr)
+      s_source->PushShutdown();
+    else
+      s_stopping.store(true);
+  }
   if (s_cpu_thread.joinable()) s_cpu_thread.join();
   s_started.store(false);
   LogLine("finished");
