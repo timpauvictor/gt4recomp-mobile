@@ -3956,3 +3956,8 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 
 - **State:** Implemented on `task/204-dev-replay-capture`.
 - **Acceptance:** Select the known replay in the separately installed dev APK. Verify playback and collect fresh F7/F8 data and optional Android presentation timestamps. Keep retail smoke mode available.
+
+### TASK-205 — Retroid replay telemetry and NAS retention (2026-11-29)
+
+- **State:** Implemented on `task/205-retroid-telemetry` and exercised on the Retroid.
+- **Acceptance:** Collect timed replay and device performance evidence, keep ten finalized runs locally, verify older archives on the devserver share, and provide bounded analysis of live and archived evidence.

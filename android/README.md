@@ -54,6 +54,39 @@ deduplicated actual-present timestamps from the game's Android SurfaceFlinger
 layer. Keep renderer, scale, VSync, power mode and capture duration fixed
 when comparing APKs.
 
+### Capture and analyze Retroid performance
+
+```sh
+python3 android/tools/start_replay.py --serial <adb-serial> --target dev \
+  --capture-seconds 60 --display-timing --telemetry --perfetto
+python3 android/tools/analyze_replay_runs.py <run-directory> <older-run.tar.gz>
+python3 android/tools/analyze_replay_runs.py --json <run-directory> > comparison.json
+python3 android/tools/query_replay_run.py <run-directory> \
+  --file telemetry/after-thermal.txt --match 'Temperature|Status' --limit 10
+python3 android/tools/query_replay_run.py <run-directory> --thread-cpu --limit 10
+python3 android/tools/query_replay_run.py <older-run.tar.gz> --sql <query.sql> --limit 20
+```
+
+Each finalized run has `summary.json` and `run-metadata.json`. With
+`--telemetry`, its `telemetry/` directory contains device and package metadata,
+battery, thermal, power, memory, display and graphics snapshots taken before
+and after capture, periodic CPU/process/thread and available GPU/thermal
+readings, and Android logs. `probes.jsonl` records probe timings and status.
+Unavailable readings remain visible in the raw files. `--perfetto` also saves
+the binary scheduling and graphics trace and its capture status. Trace queries
+require Perfetto's `trace_processor_shell`. The two analysis scripts accept a
+local run or a compressed archive. Keep instrumentation flags fixed when
+comparing builds because capture itself can affect timing.
+
+Set `--archive-dir`, or write the absolute mounted NAS folder path on its own
+line in `private/retroid-evidence/archive-dir.txt`. The harness then retains the
+latest 10 completed runs locally and moves older runs into individual
+`.tar.gz` files. It verifies the NAS copy with SHA-256 before removing local
+evidence. If the share is unavailable, the harness reports the error and
+retains the unarchived data. Once the share returns, run
+`python3 android/tools/replay_run_archive.py` to retry rotation without launching
+the game.
+
 ## Toolchain (exact versions)
 
 | Piece | Version | Where |

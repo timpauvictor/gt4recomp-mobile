@@ -1,3 +1,11 @@
+## Retroid replay telemetry and NAS rotation (2026-11-29)
+
+- The dev replay runner adds optional Android telemetry and Perfetto capture,
+  a compact summary, and verified NAS rotation beyond the latest ten runs.
+  A 15-second 2× Vulkan capture and the first four NAS archives were checked.
+  See [commands](../android/README.md#capture-and-analyze-retroid-performance)
+  and the [device journal](journal/2026-11-29.md#retroid-telemetry-and-retention).
+
 ## Retroid development APK replay capture (2026-11-29)
 
 - The ADB harness recognizes the saved Audi A3 Laguna Seca replay in the dev

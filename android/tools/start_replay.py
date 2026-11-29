@@ -2,6 +2,7 @@
 """Start a GT4 replay on the Retroid using verified ADB screen transitions."""
 
 import argparse
+import json
 import logging
 import math
 from pathlib import Path
@@ -11,6 +12,10 @@ import struct
 import subprocess
 import tempfile
 import time
+
+from analyze_replay_runs import summarize
+from replay_run_archive import configured_destination, rotate_runs
+from retroid_telemetry import Telemetry
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -79,6 +84,9 @@ class ReplayRunner:
         self.timeout = args.timeout
         self.capture_seconds = args.capture_seconds
         self.display_timing = args.display_timing
+        self.telemetry_enabled = args.telemetry
+        self.perfetto = args.perfetto
+        self.telemetry = None
         self.replay_row = args.replay_row or (2 if self.target == "dev" else 1)
         self.output = output
         self.last_screen = None
@@ -287,6 +295,8 @@ class ReplayRunner:
         tap_report()
         wait_for_marker("F7 performance interval to start", REPORT_START.encode(), before)
         logging.info("Capturing %.1f seconds of replay performance", self.capture_seconds)
+        if self.telemetry:
+            self.telemetry.start(self.capture_seconds if self.perfetto else None)
         try:
             deadline = start + self.capture_seconds
             if layer:
@@ -294,6 +304,8 @@ class ReplayRunner:
             else:
                 time.sleep(max(0, deadline - time.monotonic()))
         finally:
+            if self.telemetry:
+                self.telemetry.stop()
             self.step = "ending the F8 performance capture"
             tap_report()
         logs = wait_for_marker(
@@ -303,6 +315,8 @@ class ReplayRunner:
         lines = logs.decode(errors="replace").splitlines()
         logging.info("%s", next(line.split(REPORT_END, 1)[1].strip()
                                for line in reversed(lines) if REPORT_END in line))
+        if self.telemetry:
+            self.telemetry.after()
         self.verify_playback()
 
     def presentation_layer(self):
@@ -366,6 +380,12 @@ class ReplayRunner:
         self.shell("input", "tap", "250", "600")
         self.wait("game activity", self.on_game)
 
+        if self.telemetry_enabled:
+            pid = self.game_pid()
+            if not pid.isdecimal():
+                raise ReplayError(f"Expected one game process, found {pid!r}")
+            self.telemetry = Telemetry(self.adb_args, self.output, self.package, pid)
+            self.telemetry.before()
         self.wait_for_title()
         self.step = "navigating the title menu"
         self.select_theater()
@@ -428,6 +448,10 @@ def main():
     parser.add_argument("--timeout", type=float, default=45, help="Seconds to wait per transition")
     parser.add_argument("--capture-seconds", type=float, help="Capture an F7/F8 report during replay playback")
     parser.add_argument("--display-timing", action="store_true", help="Also collect Android presentation timestamps")
+    parser.add_argument("--telemetry", action="store_true", help="Save device and process telemetry alongside F7/F8")
+    parser.add_argument("--perfetto", action="store_true", help="Also save an Android scheduling and graphics trace")
+    parser.add_argument("--archive-dir", type=Path, default=configured_destination(),
+                        help="NAS folder for completed runs beyond the newest ten")
     args = parser.parse_args()
     if not math.isfinite(args.timeout) or args.timeout <= 0:
         parser.error("--timeout must be positive")
@@ -435,9 +459,15 @@ def main():
         parser.error("--capture-seconds must be positive")
     if args.display_timing and args.capture_seconds is None:
         parser.error("--display-timing requires --capture-seconds")
+    if args.telemetry and args.capture_seconds is None:
+        parser.error("--telemetry requires --capture-seconds")
+    if args.perfetto and not args.telemetry:
+        parser.error("--perfetto requires --telemetry")
 
     args.output.mkdir(parents=True, exist_ok=True)
     output = Path(tempfile.mkdtemp(prefix="run-", dir=args.output))
+    in_progress = output / ".in-progress"
+    in_progress.touch()
     console = logging.StreamHandler()
     console.setLevel(logging.INFO)
     logging.basicConfig(
@@ -446,15 +476,38 @@ def main():
         handlers=[console, logging.FileHandler(output / "run.log", encoding="utf-8")],
     )
     runner = ReplayRunner(args, output)
+    status = 0
     try:
         runner.run()
     except ReplayError as error:
         logging.error("%s: %s", runner.step, error)
         runner.save_failure()
         logging.info("Evidence: %s", output)
-        return 1
-    logging.info("Replay row %s is playing. Evidence: %s", runner.replay_row, output)
-    return 0
+        status = 1
+    else:
+        logging.info("Replay row %s is playing. Evidence: %s", runner.replay_row, output)
+    if runner.telemetry:
+        runner.telemetry.stop()
+        runner.telemetry.wait()
+    (output / "summary.json").write_text(json.dumps(summarize(output), indent=2) + "\n", encoding="utf-8")
+    (output / "run-metadata.json").write_text(json.dumps({
+        "target": runner.target,
+        "replay_row": runner.replay_row,
+        "capture_seconds": args.capture_seconds,
+        "display_timing": args.display_timing,
+        "telemetry": args.telemetry,
+        "perfetto": args.perfetto,
+        "success": status == 0,
+    }, indent=2) + "\n", encoding="utf-8")
+    in_progress.unlink()
+    if args.archive_dir is not None:
+        try:
+            for archived in rotate_runs(args.output, args.archive_dir):
+                logging.info("Archived %s", archived)
+        except OSError as error:
+            logging.error("Rotation stopped. Unarchived records remain local: %s", error)
+            status = 1
+    return status
 
 
 if __name__ == "__main__":
