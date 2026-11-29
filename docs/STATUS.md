@@ -1,3 +1,10 @@
+## Retroid Vulkan split draw states (2026-11-29)
+
+One triangle draw state using destination alpha for testing and blending
+accounts for 64.2% of the extra subdraws in over-budget feedback passes
+in the 2x replay. Check conservatism in the batch overlap bounds before
+changing draw ordering. See the [device results](journal/2026-11-29.md#retroid-vulkan-split-draw-states).
+
 ## Retroid Vulkan feedback barrier workload (2026-11-29)
 
 The opt-in pass traffic probe now counts feedback barriers and split draws

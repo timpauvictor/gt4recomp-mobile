@@ -13,6 +13,35 @@ STAGES = ("ordinary", "feedback", "mixed", "utility")
 POLICY_FIELDS = ("color_load", "color_store", "depth_load", "depth_store", "stencil_load", "stencil_store")
 BARRIER_FIELDS = ("one_barrier_draws", "full_barrier_draws", "full_barrier_subdraws",
                   "color_barrier_calls", "depth_barrier_calls")
+PRIMITIVE_CLASSES = {0: "point", 1: "line", 2: "triangle", 3: "sprite", 7: "invalid"}
+PRELIMINARY_OVERLAPS = ("unknown", "yes", "no")
+
+
+def read_split_states(fields, barriers):
+    keys = ("split_states", "unclassified_split_draws", "unclassified_split_subdraws")
+    if not any(key in fields for key in keys):
+        return None
+    encoded, unclassified_draws, unclassified_subdraws = (fields[key] for key in keys)
+    unclassified_draws = int(unclassified_draws)
+    unclassified_subdraws = int(unclassified_subdraws)
+    states = {}
+    for entry in ([] if encoded == "-" else encoded.split(",")):
+        primitive, overlap, shader, fixed_blend, draws, subdraws = entry.split(":")
+        key = int(primitive), int(overlap), int(shader, 16), int(fixed_blend, 16)
+        draws, subdraws = int(draws), int(subdraws)
+        if (key in states or key[0] not in PRIMITIVE_CLASSES or not 0 <= key[1] < len(PRELIMINARY_OVERLAPS) or
+                not 0 <= key[2] < 1 << 24 or not 0 <= key[3] < 1 << 32 or draws <= 0 or subdraws < 2 * draws):
+            raise ValueError(f"Invalid split draw state in frame {fields['frame']}")
+        states[key] = draws, subdraws
+
+    counted_draws = unclassified_draws + sum(draws for draws, _ in states.values())
+    counted_subdraws = unclassified_subdraws + sum(subdraws for _, subdraws in states.values())
+    if (barriers is None or len(states) > 8 or unclassified_draws < 0 or
+            unclassified_subdraws < 2 * unclassified_draws or (not unclassified_draws and unclassified_subdraws) or
+            (unclassified_draws and len(states) != 8) or counted_draws > barriers["full_barrier_draws"] or
+            counted_subdraws - counted_draws != barriers["full_barrier_subdraws"] - barriers["full_barrier_draws"]):
+        raise ValueError(f"Invalid split draw totals in frame {fields['frame']}")
+    return states, unclassified_draws, unclassified_subdraws
 
 
 def read_samples(lines):
@@ -43,9 +72,52 @@ def read_samples(lines):
             "pixels": width * height,
             "close": fields["close"],
             "barriers": barriers,
+            "split_states": read_split_states(fields, barriers),
             **{policy: int(fields[policy]) for policy in POLICY_FIELDS},
         })
     return submissions
+
+
+def summarize_split_states(operations, ratio):
+    measured = [item["split_states"] for item in operations if item["split_states"] is not None]
+    result = {"measured_samples": len(measured)}
+    if len(measured) != len(operations):
+        return result
+
+    draws_by_state = Counter()
+    subdraws_by_state = Counter()
+    unclassified_extra = 0
+    for states, unclassified_draws, unclassified_subdraws in measured:
+        unclassified_extra += unclassified_subdraws - unclassified_draws
+        for key, (draws, subdraws) in states.items():
+            draws_by_state[key] += draws
+            subdraws_by_state[key] += subdraws
+
+    extra_by_state = subdraws_by_state - draws_by_state
+    total_extra = unclassified_extra + sum(extra_by_state.values())
+    result["estimated_unclassified_extra_subdraws_per_frame"] = round(unclassified_extra * ratio, 3)
+    result["states"] = []
+    for (primitive, overlap, shader, fixed_blend), extra in sorted(extra_by_state.items(), key=lambda item: (-item[1], item[0])):
+        key = primitive, overlap, shader, fixed_blend
+        result["states"].append({
+            "primitive_class": PRIMITIVE_CLASSES[primitive],
+            "preliminary_overlap": PRELIMINARY_OVERLAPS[overlap],
+            "shader_state": f"0x{shader:06x}",
+            "shader_blend_abcd": [(shader >> shift) & 3 for shift in (0, 2, 4, 6)],
+            "shader_blend_mix": (shader >> 8) & 3,
+            "shader_blend_hw": (shader >> 10) & 7,
+            "per_pixel_alpha_blend": bool(shader & (1 << 13)),
+            "masked_destination_alpha": bool(shader & (1 << 14)),
+            "tex_is_framebuffer": bool(shader & (1 << 15)),
+            "framebuffer_mask": bool(shader & (1 << 16)),
+            "destination_alpha_test": (shader >> 17) & 7,
+            "alpha_fail": (shader >> 21) & 7,
+            "fixed_blend_key": f"0x{fixed_blend:08x}",
+            "estimated_split_draws_per_frame": round(draws_by_state[key] * ratio, 3),
+            "estimated_extra_subdraws_per_frame": round(extra * ratio, 3),
+            "extra_subdraw_share": round(extra / total_extra, 4),
+        })
+    return result
 
 
 def summarize_barriers(operations, ratio):
@@ -136,6 +208,7 @@ def analyze(lines, frame_rows):
                     for reason, items in sorted(breakdown.items())
                 },
                 "feedback_barriers": summarize_barriers(operations, ratio),
+                "split_draw_states": summarize_split_states(operations, ratio),
             }
         cohorts[name] = {"frames": len(frames), "stages": stages}
     return {"coverage": dict(counts), "cohorts": cohorts}

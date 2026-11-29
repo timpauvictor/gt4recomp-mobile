@@ -30,6 +30,7 @@ class PassTrafficTest(unittest.TestCase):
         self.assertEqual(feedback["estimated_color_load_mpix_per_frame"], 2)
         self.assertEqual(feedback["close_reasons"]["target_change"]["estimated_ms_per_frame"], 12)
         self.assertEqual(feedback["feedback_barriers"], {"measured_samples": 0})
+        self.assertEqual(feedback["split_draw_states"], {"measured_samples": 0})
 
         counts = (
             " one_barrier_draws=1 full_barrier_draws=2 full_barrier_subdraws=5"
@@ -44,6 +45,20 @@ class PassTrafficTest(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "Invalid feedback barrier counts"):
             analyze([log[0] + counts.replace("color_barrier_calls=6", "color_barrier_calls=7")], [base])
+
+        states = " split_states=2:0:8144:0:1:4 unclassified_split_draws=0 unclassified_split_subdraws=0"
+        report = analyze([log[0] + counts + states], [base])
+        split = report["cohorts"]["over_60_hz_gpu_budget"]["stages"]["feedback"]["split_draw_states"]
+        self.assertEqual(split["measured_samples"], 1)
+        self.assertEqual(split["states"][0]["primitive_class"], "triangle")
+        self.assertEqual(split["states"][0]["preliminary_overlap"], "unknown")
+        self.assertEqual(split["states"][0]["shader_blend_abcd"], [0, 1, 0, 1])
+        self.assertTrue(split["states"][0]["tex_is_framebuffer"])
+        self.assertEqual(split["states"][0]["estimated_split_draws_per_frame"], 4)
+        self.assertEqual(split["states"][0]["estimated_extra_subdraws_per_frame"], 12)
+        self.assertEqual(split["states"][0]["extra_subdraw_share"], 1)
+        with self.assertRaisesRegex(ValueError, "Invalid split draw totals"):
+            analyze([log[0] + counts + states.replace(":1:4 ", ":1:3 ")], [base])
 
 
 if __name__ == "__main__":

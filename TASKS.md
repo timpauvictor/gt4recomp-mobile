@@ -4037,3 +4037,9 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Branch:** `task/219-retroid-feedback-barriers`, based on TASK-218.
 - **Acceptance:** Collect and compare sampled barrier and split-draw workloads across GPU timing cohorts for the 2x Laguna Seca replay.
 - **Result:** The 60-second device capture joined 3,414 frames. Over-budget frames averaged an estimated 299 color feedback barriers and 272 full-barrier subdraws per frame, with 4.16 ms inside passes containing splits. Renderer behavior is unchanged.
+
+### TASK-220 — Retroid Vulkan split draw states (2026-11-29)
+
+- **Branch:** `task/220-retroid-split-draw-states`, based on TASK-219.
+- **Acceptance:** Attribute sampled split subdraws by blend state, GS primitive class and preliminary overlap on the 2x replay.
+- **Result:** The 2x replay attributed 64.2% of over-budget feedback extra subdraws to triangles using destination alpha for testing and blending. No overlap-safe batching change was established by this capture.

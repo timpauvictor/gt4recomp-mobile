@@ -1960,7 +1960,8 @@ void GSDeviceVK::EndGpuRenderPassTiming(PassCloseReason reason)
 		m_gpu_scene_query_pool, m_current_frame * GPU_SCENE_MARKERS + 2 * sample + 1);
 }
 
-void GSDeviceVK::RecordGpuFeedbackBatch(bool full_barrier, u32 batches, bool color, bool depth)
+void GSDeviceVK::RecordGpuFeedbackBatch(const GSHWDrawConfig& config, const GSHWDrawConfig::PSSelector& ps,
+	const GSHWDrawConfig::BlendState& blend, bool full_barrier, u32 batches, bool color, bool depth)
 {
 	FrameResources& resources = m_frame_resources[m_current_frame];
 	const u32 sample = resources.gpu_renderpass_sample_slot;
@@ -1979,6 +1980,31 @@ void GSDeviceVK::RecordGpuFeedbackBatch(bool full_barrier, u32 batches, bool col
 	// IssueBarriers emits one Vulkan call per bound feedback attachment per batch.
 	traffic.color_barrier_calls += color ? batches : 0;
 	traffic.depth_barrier_calls += depth ? batches : 0;
+
+	if (!full_barrier || batches < 2)
+		return;
+
+	// Record the bound shader's blend selectors and other color feedback uses.
+	const u32 shader_state = ps.blend_a | (ps.blend_b << 2) | (ps.blend_c << 4) | (ps.blend_d << 6) |
+		(ps.blend_mix << 8) | (ps.blend_hw << 10) | (ps.pabe << 13) | (ps.a_masked << 14) |
+		(ps.tex_is_fb << 15) | (ps.fbmask << 16) | (ps.date << 17) | (static_cast<u32>(ps.afail) << 21);
+	for (GpuSplitDrawState& state : traffic.split_states)
+	{
+		if (state.draws == 0)
+		{
+			state = {shader_state, blend.key, 1, batches, config.traffic_primitive_class, config.traffic_preliminary_overlap};
+			return;
+		}
+		if (state.shader_state == shader_state && state.fixed_blend == blend.key &&
+			state.primitive_class == config.traffic_primitive_class && state.preliminary_overlap == config.traffic_preliminary_overlap)
+		{
+			++state.draws;
+			state.subdraws += batches;
+			return;
+		}
+	}
+	++traffic.unclassified_split_draws;
+	traffic.unclassified_split_subdraws += batches;
 }
 
 void GSDeviceVK::LogGpuPassTraffic(const FrameResources& resources, u32 sample, double gpu_ns) const
@@ -1993,13 +2019,26 @@ void GSDeviceVK::LogGpuPassTraffic(const FrameResources& resources, u32 sample, 
 		depth == VK_FORMAT_D16_UNORM_S8_UINT || depth == VK_FORMAT_D24_UNORM_S8_UINT || depth == VK_FORMAT_D32_SFLOAT_S8_UINT);
 	constexpr std::array stage_names{"ordinary", "feedback", "target", "mixed", "utility"};
 	static_assert(stage_names.size() == static_cast<size_t>(GpuSceneStage::Count));
+	fmt::memory_buffer split_states;
+	for (const GpuSplitDrawState& state : traffic.split_states)
+	{
+		if (state.draws == 0)
+			break;
+		fmt::format_to(std::back_inserter(split_states), "{}{}:{}:{:x}:{:x}:{}:{}", split_states.size() ? "," : "",
+			state.primitive_class, state.preliminary_overlap, state.shader_state, state.fixed_blend, state.draws, state.subdraws);
+	}
+	if (split_states.size() == 0)
+		split_states.push_back('-');
+	split_states.push_back('\0');
+
 	constexpr std::array reasons{
 		"other", "submit", "target_change", "feedback_change", "layout_transition", "copy", "pass_replaced", "present"};
 	__android_log_print(ANDROID_LOG_INFO, GSVulkanGPUFrameTiming::kLogTag,
 		"gpu_pass_traffic frame=%" PRIu64 " submit=%" PRIu64 " stage=%s gpu_ns=%.1f width=%u height=%u"
 		" color_format=%d depth_format=%d color_load=%d color_store=%d depth_load=%d depth_store=%d"
 		" stencil_load=%d stencil_store=%d declared_feedback=%u close=%s"
-		" one_barrier_draws=%u full_barrier_draws=%u full_barrier_subdraws=%u color_barrier_calls=%u depth_barrier_calls=%u",
+		" one_barrier_draws=%u full_barrier_draws=%u full_barrier_subdraws=%u color_barrier_calls=%u depth_barrier_calls=%u"
+		" split_states=%s unclassified_split_draws=%u unclassified_split_subdraws=%u",
 		resources.gpu_timing_frame, resources.fence_counter,
 		stage_names[static_cast<size_t>(resources.gpu_scene_samples[sample])], gpu_ns, traffic.width, traffic.height,
 		traffic.policy_known ? static_cast<int>(color) : -1, traffic.policy_known ? static_cast<int>(depth) : -1,
@@ -2009,7 +2048,8 @@ void GSDeviceVK::LogGpuPassTraffic(const FrameResources& resources, u32 sample, 
 		has_stencil ? static_cast<int>(policy.stencil_store_op) : -1,
 		static_cast<unsigned>(traffic.declared_feedback), reasons[static_cast<size_t>(traffic.reason)],
 		traffic.one_barrier_draws, traffic.full_barrier_draws, traffic.full_barrier_subdraws,
-		traffic.color_barrier_calls, traffic.depth_barrier_calls);
+		traffic.color_barrier_calls, traffic.depth_barrier_calls, split_states.data(),
+		traffic.unclassified_split_draws, traffic.unclassified_split_subdraws);
 }
 
 void GSDeviceVK::ReadGpuScene(u32 index, const std::array<u64, 2>& bounds)
@@ -10218,7 +10258,7 @@ void GSDeviceVK::DoRenderHW(GSHWDrawConfig& config)
 	else if (BindDrawPipeline(pipe))
 	{
 		DeclareDrawFeedbackLoop(config, pipe);
-		SendHWDraw(config, pipe.IsRTFeedbackLoop() ? draw_rt : nullptr, pipe.IsDepthFeedbackLoop() ? draw_ds : nullptr,
+		SendHWDraw(config, pipe, pipe.IsRTFeedbackLoop() ? draw_rt : nullptr, pipe.IsDepthFeedbackLoop() ? draw_ds : nullptr,
 			config.require_one_barrier, config.require_full_barrier);
 	}
 
@@ -10255,7 +10295,7 @@ void GSDeviceVK::DoRenderHW(GSHWDrawConfig& config)
 		if (BindDrawPipeline(pipe))
 		{
 			DeclareDrawFeedbackLoop(config, pipe);
-			SendHWDraw(config, pipe.IsRTFeedbackLoop() ? draw_rt : nullptr, pipe.IsDepthFeedbackLoop() ? draw_ds : nullptr,
+			SendHWDraw(config, pipe, pipe.IsRTFeedbackLoop() ? draw_rt : nullptr, pipe.IsDepthFeedbackLoop() ? draw_ds : nullptr,
 				config.alpha_second_pass.require_one_barrier, config.alpha_second_pass.require_full_barrier);
 		}
 	}
@@ -10441,7 +10481,7 @@ void GSDeviceVK::DeclareDrawFeedbackLoop(const GSHWDrawConfig& config, const Pip
 		m_loop_declared_in_pass = true;
 }
 
-void GSDeviceVK::SendHWDraw(const GSHWDrawConfig& config, GSTextureVK* draw_rt, GSTextureVK* draw_ds,
+void GSDeviceVK::SendHWDraw(const GSHWDrawConfig& config, const PipelineSelector& pipe, GSTextureVK* draw_rt, GSTextureVK* draw_ds,
 	bool one_barrier, bool full_barrier)
 {
 	if (!m_features.texture_barrier) [[unlikely]]
@@ -10496,7 +10536,7 @@ void GSDeviceVK::SendHWDraw(const GSHWDrawConfig& config, GSTextureVK* draw_rt, 
 
 #ifdef __ANDROID__
 		if (m_gpu_pass_traffic_requested)
-			RecordGpuFeedbackBatch(true, draw_list_size, draw_rt != nullptr, draw_ds != nullptr);
+			RecordGpuFeedbackBatch(config, pipe.ps, pipe.bs, true, draw_list_size, draw_rt != nullptr, draw_ds != nullptr);
 #endif
 		GL_PUSH("Split the draw");
 		g_perfmon.Put(GSPerfMon::Barriers, n_barriers * static_cast<u32>(draw_list_size));
@@ -10517,7 +10557,7 @@ void GSDeviceVK::SendHWDraw(const GSHWDrawConfig& config, GSTextureVK* draw_rt, 
 	{
 #ifdef __ANDROID__
 		if (m_gpu_pass_traffic_requested)
-			RecordGpuFeedbackBatch(false, 1, draw_rt != nullptr, draw_ds != nullptr);
+			RecordGpuFeedbackBatch(config, pipe.ps, pipe.bs, false, 1, draw_rt != nullptr, draw_ds != nullptr);
 #endif
 		g_perfmon.Put(GSPerfMon::Barriers, n_barriers);
 		IssueBarriers();

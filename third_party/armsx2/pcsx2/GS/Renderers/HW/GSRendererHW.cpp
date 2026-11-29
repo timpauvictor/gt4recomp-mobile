@@ -11421,6 +11421,10 @@ __ri void GSRendererHW::DrawPrims(GSTextureCache::Target* rt, GSTextureCache::Ta
 	// exists here.
 	GSDrawLog::EndDraw(m_conf, static_cast<u8>(m_prim_overlap));
 
+#ifdef __ANDROID__
+	m_conf.traffic_primitive_class = static_cast<u8>(m_vt.m_primclass);
+	m_conf.traffic_preliminary_overlap = static_cast<u8>(m_prim_overlap);
+#endif
 	if (!m_channel_shuffle_width)
 	{
 		m_draw_color_dispatch_accepted = rt && m_conf.rt == rt->m_texture && m_conf.colormask.wrgba != 0;

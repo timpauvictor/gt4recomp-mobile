@@ -1353,6 +1353,10 @@ struct alignas(16) GSHWDrawConfig
 	GSVector4i drawarea; ///< Area in the framebuffer which will be modified.
 	GSVector4i samplearea; ///< Area in the texture which will be sampled.
 	Topology topology;  ///< Draw topology
+#ifdef __ANDROID__
+	u8 traffic_primitive_class = GS_INVALID_CLASS;
+	u8 traffic_preliminary_overlap = 0;
+#endif
 
 	alignas(8) PSSelector ps;
 	VSSelector vs;

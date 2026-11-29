@@ -324,6 +324,16 @@ private:
 	};
 
 #ifdef __ANDROID__
+	struct GpuSplitDrawState
+	{
+		u32 shader_state = 0;
+		u32 fixed_blend = 0;
+		u32 draws = 0;
+		u32 subdraws = 0;
+		u8 primitive_class = 0;
+		u8 preliminary_overlap = 0;
+	};
+
 	struct GpuPassTrafficSample
 	{
 		RenderPassCacheKey policy{};
@@ -334,6 +344,9 @@ private:
 		u32 full_barrier_subdraws = 0;
 		u32 color_barrier_calls = 0;
 		u32 depth_barrier_calls = 0;
+		std::array<GpuSplitDrawState, 8> split_states{};
+		u32 unclassified_split_draws = 0;
+		u32 unclassified_split_subdraws = 0;
 		PassCloseReason reason = PassCloseReason::Other;
 		bool policy_known = false;
 		bool declared_feedback = false;
@@ -543,7 +556,8 @@ private:
 	u32 StartGpuSceneSample(FrameResources& resources);
 	void BeginGpuRenderPassTiming();
 	void EndGpuRenderPassTiming(PassCloseReason reason);
-	void RecordGpuFeedbackBatch(bool full_barrier, u32 batches, bool color, bool depth);
+	void RecordGpuFeedbackBatch(const GSHWDrawConfig& config, const GSHWDrawConfig::PSSelector& ps,
+		const GSHWDrawConfig::BlendState& blend, bool full_barrier, u32 batches, bool color, bool depth);
 	void LogGpuPassTraffic(const FrameResources& resources, u32 sample, double gpu_ns) const;
 	void ReadGpuScene(u32 index, const std::array<u64, 2>& bounds);
 	u32 m_gpu_timestamp_valid_bits = 0;
@@ -1050,7 +1064,7 @@ public:
 	VkImageMemoryBarrier GetColorBufferFeedbackBarrier(GSTextureVK* rt) const;
 	VkImageMemoryBarrier GetDepthStencilBufferFeedbackBarrier(GSTextureVK* ds) const;
 	VkDependencyFlags GetFeedbackBarrierDependencyFlags() const;
-	void SendHWDraw(const GSHWDrawConfig& config, GSTextureVK* draw_rt, GSTextureVK* draw_ds,
+	void SendHWDraw(const GSHWDrawConfig& config, const PipelineSelector& pipe, GSTextureVK* draw_rt, GSTextureVK* draw_ds,
 		bool one_barrier, bool full_barrier);
 
 	/// The per-draw half of the dynamic feedback-loop spelling. Declares this draw's loop (or its
