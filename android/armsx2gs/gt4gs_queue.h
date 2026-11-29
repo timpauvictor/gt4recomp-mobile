@@ -109,6 +109,7 @@ class QueueSource final : public Source {
   };
 
   bool Push(std::uint16_t type, std::uint16_t flags, const void *payload, std::uint32_t bytes);
+  bool Enqueue(Job &&job);
 
   std::string serial_;
   std::string error_;

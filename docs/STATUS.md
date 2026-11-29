@@ -1,3 +1,10 @@
+## Retroid GIF queue candidate (2026-11-29)
+
+- The Android GS queue eliminates a duplicate GIF payload allocation and
+  copy. The host fixture passed and the Android ARM64 candidate built.
+  The 2× device replay comparison is pending. See the
+  [journal](journal/2026-11-29.md#retroid-renderer-candidate-single-copy-gif-queue).
+
 ## Retroid Pocket 4 Pro replay harness (2026-11-29)
 
 - The Android host runner opens the first Replay Theater entry over ADB and

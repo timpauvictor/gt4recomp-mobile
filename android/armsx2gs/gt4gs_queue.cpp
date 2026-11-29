@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstring>
+#include <utility>
 
 namespace gt4gs {
 
@@ -33,6 +34,10 @@ bool QueueSource::Push(std::uint16_t type, std::uint16_t flags, const void *payl
     const auto *first = static_cast<const std::uint8_t *>(payload);
     job.payload.assign(first, first + bytes);
   }
+  return Enqueue(std::move(job));
+}
+
+bool QueueSource::Enqueue(Job &&job) {
   {
     std::unique_lock lock(mutex_);
     space_free_.wait(lock, [&] { return queued_bytes_ < kMaxQueuedBytes || end_of_stream_ || exited_; });
@@ -49,14 +54,18 @@ void QueueSource::PushGif(int path, const void *data, std::uint32_t bytes) {
   if (bytes == 0) return;
   // Protocol 6.1: GifPayload followed by the GIF bytes. The game already applied SIGNAL/FINISH/LABEL to its own copy,
   // as the Windows producer does, so flags stays 0.
-  std::vector<std::uint8_t> payload(sizeof(GifPayload) + bytes);
   GifPayload header{};
   header.path = static_cast<std::uint8_t>(std::clamp(path, 1, 3));
-  header.flags = 0;
   header.bytes = bytes;
-  std::memcpy(payload.data(), &header, sizeof(header));
-  std::memcpy(payload.data() + sizeof(header), data, bytes);
-  Push(static_cast<std::uint16_t>(RecordType::gif), 0, payload.data(), static_cast<std::uint32_t>(payload.size()));
+  Job job;
+  job.type = static_cast<std::uint16_t>(RecordType::gif);
+  job.payload.reserve(sizeof(header) + static_cast<std::size_t>(bytes));
+  const auto *header_bytes = reinterpret_cast<const std::uint8_t *>(&header);
+  const auto *gif_bytes = static_cast<const std::uint8_t *>(data);
+  job.payload.insert(job.payload.end(), header_bytes, header_bytes + sizeof(header));
+  job.payload.insert(job.payload.end(), gif_bytes, gif_bytes + bytes);
+  job.payload_bytes = static_cast<std::uint32_t>(job.payload.size());
+  Enqueue(std::move(job));
 }
 
 void QueueSource::PushPrivileged(std::uint32_t address, std::uint64_t value) {

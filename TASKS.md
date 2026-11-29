@@ -3951,3 +3951,8 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **State:** Implemented on `task/202-android-replay-harness`. Three automated cold starts passed on the Retroid at 2x, plus missing-device and open-session checks.
 - **Acceptance:** Launch the installed Android APK through ADB, open Replay Theater, start the first saved replay, and verify that playback advances. Keep the current 2x settings. Stop cleanly when a device is missing or a game session is open.
 - **Evidence:** See the [Retroid journal](docs/journal/2026-11-29.md).
+
+### TASK-203 — Retroid single-copy GIF queue (2026-11-29)
+
+- **State:** Candidate built on `task/203-retroid-gif-single-copy`. Host queue fixture passed. On-device comparison pending.
+- **Acceptance:** Preserve the GIF record bytes and order. Compare the same Retroid replay at 2x against the marked dev baseline, with graphics and power settings fixed.
