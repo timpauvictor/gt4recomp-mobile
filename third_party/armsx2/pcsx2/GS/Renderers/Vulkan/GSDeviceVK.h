@@ -318,6 +318,23 @@ private:
 		u32 key;
 	};
 
+	enum class PassCloseReason : u8
+	{
+		Other, Submit, TargetChange, FeedbackChange, LayoutTransition, Copy, PassReplaced, Present,
+	};
+
+#ifdef __ANDROID__
+	struct GpuPassTrafficSample
+	{
+		RenderPassCacheKey policy{};
+		u32 width = 0;
+		u32 height = 0;
+		PassCloseReason reason = PassCloseReason::Other;
+		bool policy_known = false;
+		bool declared_feedback = false;
+	};
+#endif
+
 	using ExtensionList = std::vector<const char*>;
 	static bool SelectInstanceExtensions(ExtensionList* extension_list, const WindowInfo& wi, OptionalExtensions* oe,
 		bool enable_debug_utils);
@@ -435,6 +452,7 @@ private:
 		bool gpu_renderpass_feedback_draw = false;
 		u32 gpu_renderpass_declared_seen = 0;
 		u32 gpu_renderpass_sample_slot = GPU_SCENE_SAMPLES;
+		std::array<GpuPassTrafficSample, GPU_SCENE_SAMPLES> gpu_pass_traffic{};
 #endif
 		QueryState timestamp_query_state = QueryState::None;
 		QueryState pipeline_statistics_query = QueryState::None;
@@ -513,11 +531,14 @@ private:
 	bool m_gpu_pass_timing_requested = false;
 	bool m_gpu_scene_timing_requested = false;
 	bool m_gpu_renderpass_timing_requested = false;
+	bool m_gpu_pass_traffic_requested = false;
+	std::map<VkRenderPass, RenderPassCacheKey> m_gpu_pass_traffic_policies;
 	VkQueryPool m_gpu_scene_query_pool = VK_NULL_HANDLE;
 	u64 m_gpu_scene_op_ordinal = 0;
 	u32 StartGpuSceneSample(FrameResources& resources);
 	void BeginGpuRenderPassTiming();
-	void EndGpuRenderPassTiming();
+	void EndGpuRenderPassTiming(PassCloseReason reason);
+	void LogGpuPassTraffic(const FrameResources& resources, u32 sample, double gpu_ns) const;
 	void ReadGpuScene(u32 index, const std::array<u64, 2>& bounds);
 	u32 m_gpu_timestamp_valid_bits = 0;
 	void SetGpuPass(GpuPass stage);
@@ -1074,7 +1095,7 @@ public:
 	void BeginClearRenderPass(VkRenderPass rp, const GSVector4i& rect, const VkClearValue* cv, u32 cv_count);
 	void BeginClearRenderPass(VkRenderPass rp, const GSVector4i& rect, u32 clear_color);
 	void BeginClearRenderPass(VkRenderPass rp, const GSVector4i& rect, float depth, u8 stencil);
-	void EndRenderPass();
+	void EndRenderPass(PassCloseReason reason = PassCloseReason::Other);
 
 	void SetViewport(const VkViewport& viewport);
 	void SetScissor(const GSVector4i& scissor);

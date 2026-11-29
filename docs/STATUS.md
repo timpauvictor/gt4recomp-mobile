@@ -1,3 +1,11 @@
+## Retroid feedback pass boundaries (2026-11-29)
+
+Passes ending on same-attachment feedback changes account for about
+10.7 ms per over-budget frame in the measured 2x Vulkan replay.
+Reusable capture and analysis commands are documented in the
+[Android README](../android/README.md#reusable-gpu-replay-and-analysis).
+See the [timing evidence](journal/2026-11-29.md#retroid-feedback-pass-boundaries-and-replay-helpers).
+
 ## Retroid whole Vulkan render-pass timing (2026-11-29)
 
 Outside-pass timestamps show that feedback-only and ordinary-only passes

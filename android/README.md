@@ -48,6 +48,40 @@ run leaves the first replay playing with the current launcher settings.
 | SDL3 | 3.4.18, `SDL3-devel-3.4.18-android.zip` (sha256 `e09e4d6593335d089ba124375e8b8abd0fd75173dffcd2c17012b45af121d4e9`, git `829a65d7`); its `SDL3-3.4.18.aar` sha256 `bea5cbd6ec56a247196d70c3626860e0d6f36163e562e20a33041bee2fb339f8` | `private/tooling/sdl3-3.4.18-android/` |
 | Windows build (for the CoreGS 2.0 shaders) | any `GT4_HW_GS=ON` build of the same commit | e.g. `build/t180-v200` |
 
+### Reusable GPU replay and analysis
+
+On a POSIX host, use the timed GT4-dev runner from `task/205-retroid-telemetry` or the
+existing lab copy with the device's replay template set. Pass its
+`start_replay.py` path to the capture helper. The Android build needs the
+probe for the selected mode (`frame`, `stage`, `scene`, `renderpass`, or
+`traffic`). Use `--references` and `--magick` for alternate template
+and ImageMagick paths.
+
+```sh
+python3 android/tools/capture_gpu_replay.py --restart --serial DEVICE \
+  --mode traffic --replay-runner /path/to/timed/start_replay.py \
+  --trace-processor /path/to/trace_processor
+```
+
+Omit `--restart` if GT4-dev is already closed. Pass `--seconds` to change
+the 60-second measurement. The helper starts detached Perfetto before the
+game surface exists, saves the raw trace and GPU log in the run folder,
+and restores the original device debug settings. It leaves the periodic
+ADB sampler off. If a connection prevents restoration, keep the
+`.gpu-debug.env.backup` in the output folder for recovery. The timed
+runner supplies the replay navigation and evidence retention.
+
+To reanalyze an existing run without touching the device:
+
+```sh
+python3 android/tools/analyze_gpu_capture.py /path/to/run \
+  --trace-processor /path/to/trace_processor
+```
+
+The analyzer verifies scheduler coverage and checks for buffer loss
+before creating the CSVs and JSON reports corresponding to the
+instrumentation in the log.
+
 ## Build (arm64-v8a for phones; `x86_64` for the emulator the same way)
 
 From the repository root, in a normal `cmd` (the NDK brings its own clang):

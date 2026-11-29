@@ -29,6 +29,12 @@ inline bool SceneTimingRequested()
 	const char* value = std::getenv("GT4_VULKAN_GPU_SCENE_TIMING");
 	return value && value[0] == '1' && value[1] == '\0';
 }
+inline bool PassTrafficRequested()
+{
+	const char* value = std::getenv("GT4_VULKAN_GPU_PASS_TRAFFIC");
+	return value && value[0] == '1' && value[1] == '\0';
+}
+
 inline bool RenderPassTimingRequested()
 {
 	const char* value = std::getenv("GT4_VULKAN_GPU_RENDERPASS_TIMING");

@@ -1,0 +1,35 @@
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "android/tools"))
+
+from analyze_pass_traffic import analyze
+
+
+class PassTrafficTest(unittest.TestCase):
+    def test_load_area_and_close_cost_scale_with_sampled_passes(self):
+        log = [
+            "gpu_pass_traffic frame=1 submit=10 stage=feedback gpu_ns=3000000 width=1000 height=500 "
+            "color_format=37 depth_format=0 color_load=0 color_store=0 depth_load=-1 depth_store=-1 "
+            "stencil_load=-1 stencil_store=-1 declared_feedback=1 close=target_change"
+        ]
+        base = {
+            "frame": "1", "first_submit": "10", "last_submit": "10",
+            "scene_marker_misses": "0", "gpu_cohort": "over_60_hz_gpu_budget",
+            "ordinary_seen": "0", "ordinary_samples": "0", "feedback_seen": "4", "feedback_samples": "1",
+            "mixed_seen": "0", "mixed_samples": "0", "utility_seen": "0", "utility_samples": "0",
+        }
+        missed = {**base, "frame": "2", "scene_marker_misses": "1"}
+        mismatched = {**base, "frame": "3"}
+        report = analyze(log, [base, missed, mismatched])
+        self.assertEqual(report["coverage"]["accepted_frames"], 1)
+        self.assertEqual(report["coverage"]["excluded_marker_miss_frames"], 1)
+        self.assertEqual(report["coverage"]["excluded_sample_count_mismatch_frames"], 1)
+        feedback = report["cohorts"]["over_60_hz_gpu_budget"]["stages"]["feedback"]
+        self.assertEqual(feedback["estimated_color_load_mpix_per_frame"], 2)
+        self.assertEqual(feedback["close_reasons"]["target_change"]["estimated_ms_per_frame"], 12)
+
+
+if __name__ == "__main__":
+    unittest.main()
