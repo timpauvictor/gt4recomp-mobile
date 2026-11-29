@@ -329,6 +329,11 @@ private:
 		RenderPassCacheKey policy{};
 		u32 width = 0;
 		u32 height = 0;
+		u32 one_barrier_draws = 0;
+		u32 full_barrier_draws = 0;
+		u32 full_barrier_subdraws = 0;
+		u32 color_barrier_calls = 0;
+		u32 depth_barrier_calls = 0;
 		PassCloseReason reason = PassCloseReason::Other;
 		bool policy_known = false;
 		bool declared_feedback = false;
@@ -538,6 +543,7 @@ private:
 	u32 StartGpuSceneSample(FrameResources& resources);
 	void BeginGpuRenderPassTiming();
 	void EndGpuRenderPassTiming(PassCloseReason reason);
+	void RecordGpuFeedbackBatch(bool full_barrier, u32 batches, bool color, bool depth);
 	void LogGpuPassTraffic(const FrameResources& resources, u32 sample, double gpu_ns) const;
 	void ReadGpuScene(u32 index, const std::array<u64, 2>& bounds);
 	u32 m_gpu_timestamp_valid_bits = 0;

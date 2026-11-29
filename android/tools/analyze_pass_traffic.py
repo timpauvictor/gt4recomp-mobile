@@ -11,6 +11,8 @@ import re
 
 STAGES = ("ordinary", "feedback", "mixed", "utility")
 POLICY_FIELDS = ("color_load", "color_store", "depth_load", "depth_store", "stencil_load", "stencil_store")
+BARRIER_FIELDS = ("one_barrier_draws", "full_barrier_draws", "full_barrier_subdraws",
+                  "color_barrier_calls", "depth_barrier_calls")
 
 
 def read_samples(lines):
@@ -25,14 +27,60 @@ def read_samples(lines):
         width, height = int(fields["width"]), int(fields["height"])
         if stage not in STAGES or not math.isfinite(ns) or ns < 0 or min(width, height) < 0:
             raise ValueError(f"Invalid pass traffic row in frame {fields['frame']}")
+        barriers = None
+        if any(field in fields for field in BARRIER_FIELDS):
+            barriers = {field: int(fields[field]) for field in BARRIER_FIELDS}
+            full_draws = barriers["full_barrier_draws"]
+            subdraws = barriers["full_barrier_subdraws"]
+            batches = barriers["one_barrier_draws"] + subdraws
+            if (min(barriers.values()) < 0 or subdraws < full_draws or
+                    (full_draws == 0 and subdraws != 0) or
+                    max(barriers["color_barrier_calls"], barriers["depth_barrier_calls"]) > batches):
+                raise ValueError(f"Invalid feedback barrier counts in frame {fields['frame']}")
         submissions[int(fields["frame"]), int(fields["submit"])].append({
             "stage": stage,
             "ms": ns / 1_000_000,
             "pixels": width * height,
             "close": fields["close"],
+            "barriers": barriers,
             **{policy: int(fields[policy]) for policy in POLICY_FIELDS},
         })
     return submissions
+
+
+def summarize_barriers(operations, ratio):
+    measured = [item for item in operations if item["barriers"] is not None]
+    if len(measured) != len(operations):
+        return {"measured_samples": len(measured)}
+
+    groups = defaultdict(list)
+    for item in measured:
+        barriers = item["barriers"]
+        if barriers["full_barrier_subdraws"] > barriers["full_barrier_draws"]:
+            group = "split_full_barrier_draw"
+        elif barriers["full_barrier_draws"]:
+            group = "single_batch_full_barrier_draw"
+        elif barriers["one_barrier_draws"]:
+            group = "one_barrier_draw_only"
+        else:
+            group = "no_barrier_draw"
+        groups[group].append(item)
+
+    return {
+        "measured_samples": len(measured),
+        "estimated_counts_per_frame": {
+            field: round(sum(item["barriers"][field] for item in measured) * ratio, 3)
+            for field in BARRIER_FIELDS
+        },
+        "pass_groups": {
+            kind: {
+                "samples": len(items),
+                "estimated_passes_per_frame": round(len(items) * ratio, 3),
+                "estimated_whole_pass_ms_per_frame": round(sum(item["ms"] for item in items) * ratio, 3),
+            }
+            for kind, items in sorted(groups.items())
+        },
+    }
 
 
 def analyze(lines, frame_rows):
@@ -87,6 +135,7 @@ def analyze(lines, frame_rows):
                              "estimated_ms_per_frame": round(sum(item["ms"] for item in items) * ratio, 3)}
                     for reason, items in sorted(breakdown.items())
                 },
+                "feedback_barriers": summarize_barriers(operations, ratio),
             }
         cohorts[name] = {"frames": len(frames), "stages": stages}
     return {"coverage": dict(counts), "cohorts": cohorts}

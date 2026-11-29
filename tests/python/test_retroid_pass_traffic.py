@@ -29,6 +29,21 @@ class PassTrafficTest(unittest.TestCase):
         feedback = report["cohorts"]["over_60_hz_gpu_budget"]["stages"]["feedback"]
         self.assertEqual(feedback["estimated_color_load_mpix_per_frame"], 2)
         self.assertEqual(feedback["close_reasons"]["target_change"]["estimated_ms_per_frame"], 12)
+        self.assertEqual(feedback["feedback_barriers"], {"measured_samples": 0})
+
+        counts = (
+            " one_barrier_draws=1 full_barrier_draws=2 full_barrier_subdraws=5"
+            " color_barrier_calls=6 depth_barrier_calls=3"
+        )
+        report = analyze([log[0] + counts], [base])
+        feedback = report["cohorts"]["over_60_hz_gpu_budget"]["stages"]["feedback"]["feedback_barriers"]
+        self.assertEqual(feedback["measured_samples"], 1)
+        self.assertEqual(feedback["estimated_counts_per_frame"]["full_barrier_subdraws"], 20)
+        self.assertEqual(feedback["estimated_counts_per_frame"]["color_barrier_calls"], 24)
+        self.assertEqual(feedback["pass_groups"]["split_full_barrier_draw"]["estimated_whole_pass_ms_per_frame"], 12)
+
+        with self.assertRaisesRegex(ValueError, "Invalid feedback barrier counts"):
+            analyze([log[0] + counts.replace("color_barrier_calls=6", "color_barrier_calls=7")], [base])
 
 
 if __name__ == "__main__":

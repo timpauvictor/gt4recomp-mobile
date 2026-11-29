@@ -4031,3 +4031,9 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Branch:** `task/218-retroid-feedback-eligibility`, based on TASK-217.
 - **Acceptance:** Verify the device capabilities and existing carry policy before building a same-target carry candidate.
 - **Result:** Stock Mali-G77 Vulkan lacks both ordered framebuffer fetch and a dedicated feedback-loop layout. The existing gate excludes this path. The next experiment is to measure one-barrier and split-draw feedback workloads on the current path.
+
+### TASK-219 — Retroid Vulkan feedback barrier workload (2026-11-29)
+
+- **Branch:** `task/219-retroid-feedback-barriers`, based on TASK-218.
+- **Acceptance:** Collect and compare sampled barrier and split-draw workloads across GPU timing cohorts for the 2x Laguna Seca replay.
+- **Result:** The 60-second device capture joined 3,414 frames. Over-budget frames averaged an estimated 299 color feedback barriers and 272 full-barrier subdraws per frame, with 4.16 ms inside passes containing splits. Renderer behavior is unchanged.

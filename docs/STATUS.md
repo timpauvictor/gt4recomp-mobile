@@ -1,3 +1,11 @@
+## Retroid Vulkan feedback barrier workload (2026-11-29)
+
+The opt-in pass traffic probe now counts feedback barriers and split draws
+issued inside sampled passes. Over-budget frames averaged an estimated
+299 color feedback barriers and 272 full-barrier subdraws. Passes with
+splits accounted for 4.16 ms per over-budget frame.
+See the [probe and checks](journal/2026-11-29.md#retroid-vulkan-feedback-barrier-workload).
+
 ## Retroid Vulkan feedback carry eligibility (2026-11-29)
 
 The stock Mali-G77 Vulkan driver lacks the extensions required by the
