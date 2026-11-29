@@ -363,6 +363,22 @@ private:
 	static constexpr u32 GPU_PASS_MARKERS = 32;
 	static constexpr u32 GPU_PASS_COPY_BUDGET = 8;
 
+	enum class GpuSceneStage : u8 { Ordinary, Feedback, Target, Count };
+	static constexpr u32 GPU_SCENE_SAMPLES = 32;
+	static constexpr u32 GPU_SCENE_MARKERS = GPU_SCENE_SAMPLES * 2;
+
+	class GpuSceneScope
+	{
+	public:
+		GpuSceneScope(GSDeviceVK& device, GpuSceneStage stage, bool eligible = true);
+		~GpuSceneScope();
+
+	private:
+		GSDeviceVK& m_owner;
+		u32 m_end_query = 0;
+		bool m_active = false;
+	};
+
 	class GpuPassScope
 	{
 	public:
@@ -410,6 +426,10 @@ private:
 		u32 gpu_pass_copies = 0;
 		u32 gpu_pass_copies_skipped = 0;
 		bool gpu_pass_capped = false;
+		std::array<GpuSceneStage, GPU_SCENE_SAMPLES> gpu_scene_samples{};
+		std::array<u32, static_cast<size_t>(GpuSceneStage::Count)> gpu_scene_seen{};
+		u32 gpu_scene_count = 0;
+		u32 gpu_scene_missed = 0;
 #endif
 		QueryState timestamp_query_state = QueryState::None;
 		QueryState pipeline_statistics_query = QueryState::None;
@@ -486,6 +506,10 @@ private:
 	VkQueryPool m_gpu_pass_query_pool = VK_NULL_HANDLE;
 	GpuPass m_gpu_pass = GpuPass::Scene;
 	bool m_gpu_pass_timing_requested = false;
+	bool m_gpu_scene_timing_requested = false;
+	VkQueryPool m_gpu_scene_query_pool = VK_NULL_HANDLE;
+	u64 m_gpu_scene_op_ordinal = 0;
+	void ReadGpuScene(u32 index, const std::array<u64, 2>& bounds);
 	u32 m_gpu_timestamp_valid_bits = 0;
 	void SetGpuPass(GpuPass stage);
 	void ReadGpuPasses(u32 index, const std::array<u64, 2>& bounds);
@@ -953,7 +977,8 @@ public:
 		GSTextureVK* dTex, const GSVector4i& dtex_rc, const GSVector4i& dst_rc, bool allow_discard = true);
 	void DoStretchRect(GSTextureVK* sTex, const GSVector4& sRect, GSTextureVK* dTex, const GSVector4& dRect,
 		VkPipeline pipeline, Filter filter, bool allow_discard);
-	void DrawStretchRect(const GSVector4& sRect, const GSVector4& dRect, const GSVector2i& ds);
+	void DrawStretchRect(const GSVector4& sRect, const GSVector4& dRect, const GSVector2i& ds,
+	bool sample_scene_target = false);
 
 	void BlitRect(GSTexture* sTex, const GSVector4i& sRect, u32 sLevel, GSTexture* dTex, const GSVector4i& dRect,
 		u32 dLevel, Filter filter);

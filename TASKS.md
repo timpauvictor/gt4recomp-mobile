@@ -4008,3 +4008,9 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Branch:** `task/214-retroid-gpu-pass-timing`, based on TASK-213.
 - **Acceptance:** Break the GPU timestamp span down by rendering stage for the Laguna Seca replay at 2x Vulkan. Validate complete frame groups and identify the largest measured stage on frames over the 60 Hz GPU budget.
 - **Result:** Device replay matched 3,450 complete stage partitions. Scene/default accounted for 95.07% of measured GPU time over budget and 91.39% in the subset without skipped copies.
+
+### TASK-215 — Retroid Vulkan scene operation timings (2026-11-29)
+
+- **Branch:** `task/215-retroid-scene-timing`, based on TASK-214.
+- **Acceptance:** Sample ordinary hardware draws, feedback draws, and selected render-target operations at 2x Vulkan and estimate their contributions on over-budget frames.
+- **Result:** Completed device sampling. In-pass draw brackets account for only a small fraction of the enclosing stage; follow up with timestamp endpoints outside each physical pass.

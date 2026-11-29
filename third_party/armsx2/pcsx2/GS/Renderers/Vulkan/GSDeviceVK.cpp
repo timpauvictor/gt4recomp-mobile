@@ -1060,7 +1060,8 @@ bool GSDeviceVK::CreateDevice(VkSurfaceKHR surface, bool enable_validation_layer
 		m_spinning_supported = false;
 	}
 
-	m_gpu_pass_timing_requested = GSVulkanGPUFrameTiming::PassTimingRequested();
+	m_gpu_scene_timing_requested = GSVulkanGPUFrameTiming::SceneTimingRequested();
+	m_gpu_pass_timing_requested = GSVulkanGPUFrameTiming::PassTimingRequested() || m_gpu_scene_timing_requested;
 	if (GSVulkanGPUFrameTiming::Requested() || m_gpu_pass_timing_requested)
 	{
 		m_gpu_frame_timing_enabled = m_gpu_timing_supported;
@@ -1482,6 +1483,17 @@ bool GSDeviceVK::CreateGlobalDescriptorPool()
 			"gpu_pass_config enabled=%u limit=%u copy_budget=%u",
 			static_cast<unsigned>(m_gpu_pass_query_pool != VK_NULL_HANDLE), GPU_PASS_MARKERS, GPU_PASS_COPY_BUDGET);
 	}
+	if (m_gpu_frame_timing_enabled && m_gpu_scene_timing_requested)
+	{
+		const VkQueryPoolCreateInfo info = {VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, nullptr, 0,
+			VK_QUERY_TYPE_TIMESTAMP, NUM_COMMAND_BUFFERS * GPU_SCENE_MARKERS, 0};
+		if (vkCreateQueryPool(m_device, &info, nullptr, &m_gpu_scene_query_pool) != VK_SUCCESS)
+			m_gpu_scene_query_pool = VK_NULL_HANDLE;
+		__android_log_print(ANDROID_LOG_INFO, GSVulkanGPUFrameTiming::kLogTag,
+			"gpu_scene_config enabled=%u sample_period=%u sample_limit=%u",
+			static_cast<unsigned>(m_gpu_scene_query_pool != VK_NULL_HANDLE),
+			GSVulkanGPUFrameTiming::kSceneSamplePeriod, GPU_SCENE_SAMPLES);
+	}
 #endif
 
 	if (m_gpu_pipeline_statistics_supported)
@@ -1835,6 +1847,89 @@ std::vector<std::string> GSDeviceVK::GetExtendedStats() const
 }
 
 #ifdef __ANDROID__
+GSDeviceVK::GpuSceneScope::GpuSceneScope(GSDeviceVK& device, GpuSceneStage stage, bool eligible)
+	: m_owner(device)
+{
+	if (!eligible || device.m_gpu_scene_query_pool == VK_NULL_HANDLE)
+		return;
+
+	FrameResources& resources = device.m_frame_resources[device.m_current_frame];
+	if (resources.timestamp_query_state != QueryState::Querying)
+		return;
+
+	++resources.gpu_scene_seen[static_cast<size_t>(stage)];
+	if (!GSVulkanGPUFrameTiming::SampleSceneOperation(++device.m_gpu_scene_op_ordinal))
+		return;
+	if (resources.gpu_scene_count >= GPU_SCENE_SAMPLES)
+	{
+		++resources.gpu_scene_missed;
+		return;
+	}
+
+	const u32 sample = resources.gpu_scene_count++;
+	resources.gpu_scene_samples[sample] = stage;
+	const u32 query = device.m_current_frame * GPU_SCENE_MARKERS + 2 * sample;
+	m_end_query = query + 1;
+	m_active = true;
+	vkCmdWriteTimestamp(device.GetCurrentCommandBuffer(), VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+		device.m_gpu_scene_query_pool, query);
+}
+
+GSDeviceVK::GpuSceneScope::~GpuSceneScope()
+{
+	// The sampled call sites only record commands. They never submit a buffer inside a scope.
+	if (m_active)
+		vkCmdWriteTimestamp(m_owner.GetCurrentCommandBuffer(), VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+			m_owner.m_gpu_scene_query_pool, m_end_query);
+}
+
+void GSDeviceVK::ReadGpuScene(u32 index, const std::array<u64, 2>& bounds)
+{
+	if (m_gpu_scene_query_pool == VK_NULL_HANDLE)
+		return;
+
+	const FrameResources& resources = m_frame_resources[index];
+	u32 missed = resources.gpu_scene_missed;
+	const u32 count = resources.gpu_scene_count;
+	std::array<u64, static_cast<size_t>(GpuSceneStage::Count)> totals{};
+	std::array<u32, static_cast<size_t>(GpuSceneStage::Count)> sampled{};
+	std::array<u64, GPU_SCENE_MARKERS> ticks;
+	const u32 query_count = 2 * count;
+	if (count && vkGetQueryPoolResults(m_device, m_gpu_scene_query_pool, index * GPU_SCENE_MARKERS,
+		query_count, query_count * sizeof(u64), ticks.data(), sizeof(u64), VK_QUERY_RESULT_64_BIT) != VK_SUCCESS)
+	{
+		missed += count;
+	}
+	else
+	{
+		const u64 span = GSVulkanGPUFrameTiming::TickDelta(bounds[0], bounds[1], m_gpu_timestamp_valid_bits);
+		u64 last_end = 0;
+		for (u32 i = 0; i < count; ++i)
+		{
+			const u64 begin = GSVulkanGPUFrameTiming::TickDelta(bounds[0], ticks[i * 2], m_gpu_timestamp_valid_bits);
+			const u64 end = GSVulkanGPUFrameTiming::TickDelta(bounds[0], ticks[i * 2 + 1], m_gpu_timestamp_valid_bits);
+			if (begin < last_end || end < begin || end > span)
+			{
+				++missed;
+				continue;
+			}
+			const size_t stage = static_cast<size_t>(resources.gpu_scene_samples[i]);
+			totals[stage] += end - begin;
+			++sampled[stage];
+			last_end = end;
+		}
+	}
+
+	const double period = static_cast<double>(m_device_properties.limits.timestampPeriod);
+	__android_log_print(ANDROID_LOG_INFO, GSVulkanGPUFrameTiming::kLogTag,
+		"gpu_scene frame=%" PRIu64 " submit=%" PRIu64 " ordinary_ns=%.1f feedback_ns=%.1f target_ns=%.1f"
+		" ordinary_seen=%u ordinary_sampled=%u feedback_seen=%u feedback_sampled=%u target_seen=%u target_sampled=%u"
+		" marker_missed=%u",
+		resources.gpu_timing_frame, resources.fence_counter, totals[0] * period, totals[1] * period, totals[2] * period,
+		resources.gpu_scene_seen[0], sampled[0], resources.gpu_scene_seen[1], sampled[1],
+		resources.gpu_scene_seen[2], sampled[2], missed);
+}
+
 GSDeviceVK::GpuPassScope::GpuPassScope(GSDeviceVK& device, GpuPass stage)
 	: m_owner(device), m_previous(device.m_gpu_pass)
 {
@@ -1919,6 +2014,14 @@ void GSDeviceVK::StartGPUTiming(u32 index)
 	{
 		FrameResources& resources = m_frame_resources[index];
 #ifdef __ANDROID__
+		if (m_gpu_scene_query_pool != VK_NULL_HANDLE)
+		{
+			resources.gpu_scene_seen.fill(0);
+			resources.gpu_scene_count = 0;
+			resources.gpu_scene_missed = 0;
+			vkCmdResetQueryPool(resources.command_buffers[1], m_gpu_scene_query_pool,
+				index * GPU_SCENE_MARKERS, GPU_SCENE_MARKERS);
+		}
 		if (m_gpu_pass_query_pool != VK_NULL_HANDLE)
 		{
 			resources.gpu_pass_stages[0] = m_gpu_pass;
@@ -1979,6 +2082,7 @@ void GSDeviceVK::ReadGPUTiming(u32 index)
 					timestamps[0], timestamps[1], gpu_ns, static_cast<unsigned>(resources.gpu_timing_ends_frame),
 					static_cast<unsigned>(resources.init_buffer_used));
 				ReadGpuPasses(index, timestamps);
+				ReadGpuScene(index, timestamps);
 			}
 #endif
 			// if we didn't write the timestamp at the start of the cmdbuffer (just enabled timing), the first TS will be zero
@@ -4851,6 +4955,13 @@ void GSDeviceVK::DrawIndexedPrimitiveVSExpand(int offset, int count, bool vs_ind
 
 void GSDeviceVK::Draw(const GSHWDrawConfig& config, int offset, int count)
 {
+#ifdef __ANDROID__
+	const auto& ps = m_pipeline_selector.ps;
+	GpuSceneScope scene_timing(*this,
+		m_gpu_scene_query_pool != VK_NULL_HANDLE &&
+			(config.IsFeedbackLoopRT(ps) || config.IsFeedbackLoopDepth(ps) || ps.HasColorROV() || ps.HasDepthROV()) ?
+			GpuSceneStage::Feedback : GpuSceneStage::Ordinary);
+#endif
 	if (config.vs.expand != GSHWDrawConfig::VSExpand::None)
 	{
 		const bool vs_indexing = config.vs.UseVSExpandIndexBuffer();
@@ -5009,6 +5120,9 @@ void GSDeviceVK::DoCopyRect(GSTexture* sTex, GSTexture* dTex, const GSVector4i& 
 
 #ifdef __ANDROID__
 	GpuPassScope gpu_pass(*this, GpuPass::Copy);
+	GpuSceneScope scene_timing(*this, GpuSceneStage::Target,
+		m_gpu_scene_query_pool != VK_NULL_HANDLE &&
+			(sTexVK->IsRenderTargetOrDepthStencil() || dTexVK->IsRenderTargetOrDepthStencil()));
 #endif
 	sTexVK->SetUseFenceCounter(GetCurrentFenceCounter());
 	dTexVK->SetUseFenceCounter(GetCurrentFenceCounter());
@@ -5288,7 +5402,8 @@ static void RotateNDCForPresent(DisplayRotation rotation, float& x, float& y)
 	}
 }
 
-void GSDeviceVK::DrawStretchRect(const GSVector4& sRect, const GSVector4& dRect, const GSVector2i& ds)
+void GSDeviceVK::DrawStretchRect(const GSVector4& sRect, const GSVector4& dRect, const GSVector2i& ds,
+	[[maybe_unused]] bool sample_scene_target)
 {
 	g_perfmon.Put(GSPerfMon::TextureCopies, 1);
 
@@ -5336,7 +5451,12 @@ void GSDeviceVK::DrawStretchRect(const GSVector4& sRect, const GSVector4& dRect,
 	}
 
 	if (ApplyUtilityState())
+	{
+#ifdef __ANDROID__
+		GpuSceneScope scene_timing(*this, GpuSceneStage::Target, sample_scene_target);
+#endif
 		DrawPrimitive();
+	}
 }
 
 void GSDeviceVK::BlitRect(GSTexture* sTex, const GSVector4i& sRect, u32 sLevel, GSTexture* dTex,
@@ -7687,6 +7807,8 @@ void GSDeviceVK::DestroyResources()
 #ifdef __ANDROID__
 	if (m_gpu_pass_query_pool != VK_NULL_HANDLE)
 		vkDestroyQueryPool(m_device, m_gpu_pass_query_pool, nullptr);
+	if (m_gpu_scene_query_pool != VK_NULL_HANDLE)
+		vkDestroyQueryPool(m_device, m_gpu_scene_query_pool, nullptr);
 #endif
 
 	if (m_pipeline_statistics_query_pool != VK_NULL_HANDLE)
@@ -9543,7 +9665,7 @@ void GSDeviceVK::DoRenderHW(GSHWDrawConfig& config)
 			const GSVector4 sRect(drawareaf / GSVector4(rtsize).xyxy());
 			SetPipeline(m_colclip_finish_pipelines[pipe.ds][pipe.IsRTFeedbackLoop()]);
 			SetUtilityTexture(colclip_rt, m_point_sampler);
-			DrawStretchRect(sRect, drawareaf, rtsize);
+			DrawStretchRect(sRect, drawareaf, rtsize, true);
 
 			Recycle(colclip_rt);
 			g_gs_device->SetColorClipTexture(nullptr);
@@ -10016,7 +10138,7 @@ void GSDeviceVK::DoRenderHW(GSHWDrawConfig& config)
 			const GSVector4 sRect(drawareaf / GSVector4(rtsize).xyxy());
 			SetPipeline(m_colclip_finish_pipelines[pipe.ds][pipe.IsRTFeedbackLoop()]);
 			SetUtilityTexture(colclip_rt, m_point_sampler);
-			DrawStretchRect(sRect, drawareaf, rtsize);
+			DrawStretchRect(sRect, drawareaf, rtsize, true);
 
 			Recycle(colclip_rt);
 			g_gs_device->SetColorClipTexture(nullptr);

@@ -1,3 +1,9 @@
+## Retroid scene operation timing (2026-11-29)
+
+Sparse per-draw timestamps captured only a small share of the enclosing
+scene cost. Whole render passes are the next measurement boundary. See
+the [device results](journal/2026-11-29.md#retroid-vulkan-scene-operation-timings).
+
 ## Retroid Vulkan GPU stage timing (2026-11-29)
 
 Scene/default work accounted for 95% of measured GPU time on frames that
