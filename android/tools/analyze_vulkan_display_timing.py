@@ -14,11 +14,12 @@ from analyze_display_gaps import timestamp
 from analyze_frame_delivery import valid_timestamp
 
 RECORD = re.compile(r"\b(display_present|display_actual|gpu_submit) (.*)")
+THREADTIME = re.compile(r"^\s*\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\.\d+\s+\d+\s+(\d+)\s+[A-Z]\s")
 SUBOPTIMAL = 1000001003
 NS_PER_MS = 1_000_000
 
 
-def parse_timing_records(lines):
+def parse_timing_records(lines, present_threads=None):
     presents = defaultdict(list)
     actuals = defaultdict(list)
     submissions = defaultdict(list)
@@ -35,6 +36,8 @@ def parse_timing_records(lines):
         else:
             key = int(row["generation"]), int(row["present_id"])
             if kind == "display_present":
+                if present_threads is not None and (prefix := THREADTIME.match(line)):
+                    present_threads[key] = int(prefix[1])
                 presents[key].append(tuple(int(row[field]) for field in
                                            ("frame", "submit", "begin_ns", "end_ns", "result", "frame_valid")) +
                                      (int(row.get("acquire_begin_ns", 0)), int(row.get("acquire_end_ns", 0))))
@@ -43,10 +46,11 @@ def parse_timing_records(lines):
     return presents, actuals, submissions
 
 
-def analyze(lines, display_rows, gap_ns=20 * NS_PER_MS, refresh_ns=None):
+def analyze(lines, display_rows, gap_ns=20 * NS_PER_MS, refresh_ns=None, *, intervals=None):
     if gap_ns <= 0 or (refresh_ns is not None and refresh_ns <= 0):
         raise ValueError("Display gap threshold and refresh interval must be positive")
-    presents, actuals, submissions = parse_timing_records(lines)
+    present_threads = {}
+    presents, actuals, submissions = parse_timing_records(lines, present_threads)
     observed = defaultdict(list)
     for row in display_rows:
         if (present := timestamp(row, "actual_present_ns")) is not None:
@@ -118,6 +122,7 @@ def analyze(lines, display_rows, gap_ns=20 * NS_PER_MS, refresh_ns=None):
         if ready == timestamp(source, "desired_present_ns") or (ready is not None and ready > actual):
             ready = None
         matched[actual] = {
+            "renderer_tid": present_threads.get(key),
             "swapchain_generation": key[0],
             "present_id": key[1],
             "gpu_frame": frame if frame_valid == 1 else None,
@@ -143,6 +148,13 @@ def analyze(lines, display_rows, gap_ns=20 * NS_PER_MS, refresh_ns=None):
         cohort = "long" if gap > gap_ns else "regular"
         if record:
             linked_intervals[cohort].append((record, actual))
+            if intervals is not None:
+                intervals.append({
+                    "cohort": cohort,
+                    "previous_present_ns": previous,
+                    "actual_present_ns": actual,
+                    **record,
+                })
         earlier = matched.get(previous)
         if refresh_ns is not None and earlier and record and (
             earlier["swapchain_generation"] == record["swapchain_generation"]
@@ -215,22 +227,29 @@ def main():
     parser.add_argument("run", type=Path)
     parser.add_argument("--log", type=Path, help="Override the Vulkan log path")
     parser.add_argument("--csv", type=Path, help="Write all long gaps in descending duration")
+    parser.add_argument("--intervals-csv", type=Path, help="Write all exact present intervals in display order")
     parser.add_argument("--long-gap-ms", type=float, default=20)
     args = parser.parse_args()
     try:
         log_path = args.log or args.run / "telemetry/vulkan-gpu-frames.log"
         refresh_path = args.run / "surfaceflinger-refresh-ns.txt"
         refresh_ns = int(refresh_path.read_text().strip()) if refresh_path.is_file() else None
+        intervals = [] if args.intervals_csv else None
         with log_path.open(encoding="utf-8") as log, (
             args.run / "surfaceflinger-frame-times.tsv"
         ).open(encoding="utf-8", newline="") as frames:
             report, gaps = analyze(log, csv.DictReader(frames, delimiter="\t"),
-                                   int(args.long_gap_ms * NS_PER_MS), refresh_ns)
+                                   int(args.long_gap_ms * NS_PER_MS), refresh_ns, intervals=intervals)
         if args.csv and gaps:
             with args.csv.open("w", encoding="utf-8", newline="") as output:
                 writer = csv.DictWriter(output, fieldnames=list(gaps[0]))
                 writer.writeheader()
                 writer.writerows(gaps)
+        if args.intervals_csv and intervals:
+            with args.intervals_csv.open("w", encoding="utf-8", newline="") as output:
+                writer = csv.DictWriter(output, fieldnames=list(intervals[0]))
+                writer.writeheader()
+                writer.writerows(intervals)
     except (OSError, OverflowError, ValueError, KeyError) as error:
         parser.exit(1, f"Could not analyze tagged display timing: {error}\n")
     print(json.dumps({**report, "worst_gaps": gaps[:5]}, indent=2))

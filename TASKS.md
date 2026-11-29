@@ -4085,3 +4085,9 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Branch:** `task/227-retroid-gpu-completion`, based on TASK-226.
 - **Acceptance:** Link actual image acquire, final submit, calibrated GPU completion and Android presentation per frame in a 2x replay.
 - **Result:** Exact linkage for all 3,432 displays and calibrated GPU completion for 145 of 147 long gaps. Paired cadence indicates increased submit spacing and GPU completion delay, with short acquire calls on slow frames.
+
+### TASK-228 — Retroid renderer CPU stack profile (2026-11-29)
+
+- **Branch:** `task/228-retroid-renderer-stack-profile`, based on TASK-227.
+- **Acceptance:** Sample renderer CPU stacks on the 2x replay and compare exact acquire-to-submit windows for regular and long gaps.
+- **Result:** 2,582 samples joined across 2,942 windows. The renderer library contributed most extra samples per slow interval. Packed triangle-strip vertex processing was the largest named increase.

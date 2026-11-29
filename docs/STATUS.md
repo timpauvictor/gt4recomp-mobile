@@ -1,3 +1,11 @@
+## Retroid renderer CPU stack profile (2026-11-29)
+
+Simpleperf joined 2,582 renderer samples to exact 2x replay windows.
+The renderer library contributed most extra samples per slow interval,
+with packed triangle-strip vertex processing the largest named increase.
+Mali driver symbols were largely unavailable.
+[Profile and limits](journal/2026-11-29.md#retroid-renderer-cpu-stack-profile)
+
 ## Retroid acquire and calibrated GPU completion (2026-11-29)
 
 The 2x Vulkan replay traced 147 long display gaps. Acquire calls were

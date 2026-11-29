@@ -34,6 +34,13 @@ class VulkanDisplayTimingTest(unittest.TestCase):
         self.assertEqual(gap["gpu_final_submit_ms"], 2)
         self.assertEqual(gap["surface_ready_ns"], 125)
 
+    def test_interval_export_retains_renderer_tid_from_logcat(self):
+        self.lines[0] = "11-29 12:34:56.789  3991  3992 I GT4VulkanGPUFrame: " + self.lines[0]
+        intervals = []
+        analyze(self.lines, self.frames, 20, intervals=intervals)
+        self.assertEqual(len(intervals), 1)
+        self.assertEqual((intervals[0]["renderer_tid"], intervals[0]["cohort"]), (3992, "long"))
+
     def test_time_near_present_is_not_an_identity(self):
         self.lines[1] = self.lines[1].replace("actual_ns=135", "actual_ns=134")
         summary, [gap] = self.inspect()
