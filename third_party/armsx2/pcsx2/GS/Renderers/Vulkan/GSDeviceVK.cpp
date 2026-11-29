@@ -1246,6 +1246,10 @@ bool GSDeviceVK::ProcessDeviceExtensions()
 		const VkTimeDomainEXT* end = &time_domains[count];
 		if (std::find(begin, end, VK_TIME_DOMAIN_DEVICE_EXT) == end)
 			m_optional_extensions.vk_ext_calibrated_timestamps = false;
+#ifdef __ANDROID__
+		m_display_monotonic_calibration = m_optional_extensions.vk_ext_calibrated_timestamps &&
+			std::find(begin, end, VK_TIME_DOMAIN_CLOCK_MONOTONIC_EXT) != end;
+#endif
 		VkTimeDomainEXT preferred_types[] = {
 #ifdef _WIN32
 			VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_EXT,
@@ -2299,13 +2303,34 @@ void GSDeviceVK::ReadGPUTiming(u32 index)
 				const u64 elapsed_ticks = GSVulkanGPUFrameTiming::TickDelta(
 					timestamps[0], timestamps[1], m_gpu_timestamp_valid_bits);
 				const double gpu_ns = elapsed_ticks * static_cast<double>(m_device_properties.limits.timestampPeriod);
+				u64 gpu_end_ns = 0;
+				u64 deviation_ns = 0;
+				if (resources.gpu_timing_ends_frame && m_optional_extensions.vk_google_display_timing &&
+					m_display_monotonic_calibration && vkGetCalibratedTimestampsEXT)
+				{
+					const VkCalibratedTimestampInfoEXT domains[] = {
+						{VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_EXT, nullptr, VK_TIME_DOMAIN_DEVICE_EXT},
+						{VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_EXT, nullptr, VK_TIME_DOMAIN_CLOCK_MONOTONIC_EXT},
+					};
+					u64 reference[2]{};
+					u64 max_deviation = 0;
+					if (vkGetCalibratedTimestampsEXT(m_device, 2, domains, reference, &max_deviation) == VK_SUCCESS)
+					{
+						gpu_end_ns = GSVulkanGPUFrameTiming::GpuEndMonotonicNs(timestamps[1], reference[0], reference[1],
+							resources.gpu_timing_submit_ns, max_deviation, m_gpu_timestamp_valid_bits,
+							m_device_properties.limits.timestampPeriod);
+						if (gpu_end_ns != 0)
+							deviation_ns = max_deviation;
+					}
+				}
 				// The query pair brackets the draw buffer. The optional upload buffer precedes it.
 				__android_log_print(ANDROID_LOG_INFO, GSVulkanGPUFrameTiming::kLogTag,
 					"gpu_submit frame=%" PRIu64 " submit=%" PRIu64 " cpu_submit_ns=%" PRIu64
-					" gpu_begin_tick=%" PRIu64 " gpu_end_tick=%" PRIu64 " gpu_ns=%.1f ends_frame=%u init=%u",
+					" gpu_begin_tick=%" PRIu64 " gpu_end_tick=%" PRIu64 " gpu_ns=%.1f ends_frame=%u init=%u"
+					" gpu_end_monotonic_ns=%" PRIu64 " gpu_end_deviation_ns=%" PRIu64,
 					resources.gpu_timing_frame, resources.fence_counter, resources.gpu_timing_submit_ns,
 					timestamps[0], timestamps[1], gpu_ns, static_cast<unsigned>(resources.gpu_timing_ends_frame),
-					static_cast<unsigned>(resources.init_buffer_used));
+					static_cast<unsigned>(resources.init_buffer_used), gpu_end_ns, deviation_ns);
 				ReadGpuPasses(index, timestamps);
 				ReadGpuScene(index, timestamps);
 			}
@@ -2617,6 +2642,8 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 			present_swap_chain->GetCurrentImageIndexPtr(), nullptr};
 #ifdef __ANDROID__
 		const bool display_timing = m_optional_extensions.vk_google_display_timing && vkGetPastPresentationTimingGOOGLE;
+		const u64 acquire_begin = present_swap_chain->GetDisplayAcquireBegin();
+		const u64 acquire_end = present_swap_chain->GetDisplayAcquireEnd();
 		VkPresentTimeGOOGLE display_time{};
 		VkPresentTimesInfoGOOGLE display_times{VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE};
 		if (display_timing)
@@ -2650,10 +2677,11 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 				{
 					__android_log_print(ANDROID_LOG_INFO, GSVulkanGPUFrameTiming::kLogTag,
 						"display_present generation=%" PRIu64 " present_id=%u frame=%" PRIu64
-						" submit=%" PRIu64 " begin_ns=%" PRIu64 " end_ns=%" PRIu64 " result=%d frame_valid=%u",
+						" submit=%" PRIu64 " begin_ns=%" PRIu64 " end_ns=%" PRIu64 " result=%d frame_valid=%u"
+						" acquire_begin_ns=%" PRIu64 " acquire_end_ns=%" PRIu64,
 						present_swap_chain->GetDisplayTimingGeneration(), display_time.presentID,
 						resources.gpu_timing_frame, resources.fence_counter, begin_ns, end_ns, static_cast<int>(result),
-						static_cast<unsigned>(m_gpu_frame_timing_enabled));
+						static_cast<unsigned>(m_gpu_frame_timing_enabled), acquire_begin, acquire_end);
 				}
 				return result;
 			}

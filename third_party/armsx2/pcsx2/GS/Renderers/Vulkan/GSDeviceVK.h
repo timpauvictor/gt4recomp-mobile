@@ -586,6 +586,9 @@ private:
 	bool m_gpu_pipeline_statistics_supported = false;
 	bool m_wants_new_timestamp_calibration = false;
 	VkTimeDomainEXT m_calibrated_timestamp_type = VK_TIME_DOMAIN_DEVICE_EXT;
+#ifdef __ANDROID__
+	bool m_display_monotonic_calibration = false;
+#endif
 
 	std::array<FrameResources, NUM_COMMAND_BUFFERS> m_frame_resources;
 	u64 m_next_fence_counter = 1;

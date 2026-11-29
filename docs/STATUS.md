@@ -1,3 +1,11 @@
+## Retroid acquire and calibrated GPU completion (2026-11-29)
+
+The 2x Vulkan replay traced 147 long display gaps. Acquire calls were
+shorter in the long-gap cohort. On 144 consecutive-present pairs, median
+submit cadence excess was 7.40 ms and submit-to-GPU-end delay grew 12.56 ms.
+The renderer thread was predominantly running before submit in ten
+worst steady-state intervals. [Capture and limits](journal/2026-11-29.md#retroid-acquire-and-calibrated-gpu-completion)
+
 ## Retroid individual display gap attribution (2026-11-29)
 
 The exact Vulkan present-ID probe linked all 1,171 displayed frames and

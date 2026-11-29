@@ -4079,3 +4079,9 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Branch:** `task/226-retroid-display-gap-attribution`, based on TASK-225.
 - **Acceptance:** Link the worst 2x display gaps to exact buffer stages and report GPU handoff context with the strength of each association.
 - **Result:** Exact SurfaceFlinger joins cover three 2x traces, and the opt-in Vulkan present-ID probe linked all 1,171 displayed frames and 27 long gaps in a live smoke test. Absolute GPU completion and the exact latch deadline are still unknown.
+
+### TASK-227 — Retroid acquire and calibrated GPU completion (2026-11-29)
+
+- **Branch:** `task/227-retroid-gpu-completion`, based on TASK-226.
+- **Acceptance:** Link actual image acquire, final submit, calibrated GPU completion and Android presentation per frame in a 2x replay.
+- **Result:** Exact linkage for all 3,432 displays and calibrated GPU completion for 145 of 147 long gaps. Paired cadence indicates increased submit spacing and GPU completion delay, with short acquire calls on slow frames.

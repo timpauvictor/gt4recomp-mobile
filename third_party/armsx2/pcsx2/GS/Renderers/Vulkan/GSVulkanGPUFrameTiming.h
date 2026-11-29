@@ -66,4 +66,27 @@ constexpr std::uint64_t TickDelta(std::uint64_t begin, std::uint64_t end, unsign
 	const std::uint64_t elapsed = end - begin;
 	return valid_bits >= 64 ? elapsed : elapsed & ((std::uint64_t{1} << valid_bits) - 1);
 }
+// Convert an already completed timestamp by going backwards from a paired
+// DEVICE / CLOCK_MONOTONIC sample. A zero result means calibration is unavailable.
+constexpr std::uint64_t GpuEndMonotonicNs(std::uint64_t gpu_end, std::uint64_t gpu_reference,
+	std::uint64_t cpu_reference, std::uint64_t cpu_submit, std::uint64_t max_deviation,
+	unsigned valid_bits, double period_ns)
+{
+	constexpr std::uint64_t MAX_DEVIATION_NS = 100'000;
+	constexpr std::uint64_t MAX_SAMPLE_AGE_NS = 250'000'000;
+	if (valid_bits == 0 || valid_bits > 64 || !(period_ns > 0.0) ||
+		max_deviation > MAX_DEVIATION_NS || cpu_submit == 0 || cpu_reference < cpu_submit ||
+		cpu_reference - cpu_submit > MAX_SAMPLE_AGE_NS)
+		return 0;
+	const std::uint64_t half_range = std::uint64_t{1} << (valid_bits - 1);
+	// A whole device wrap must be impossible within the observed CPU window.
+	if (half_range * period_ns <= static_cast<double>(cpu_reference - cpu_submit + max_deviation))
+		return 0;
+	const std::uint64_t age_ticks = TickDelta(gpu_end, gpu_reference, valid_bits);
+	const double age_ns = age_ticks * period_ns;
+	if (age_ticks >= half_range || !(age_ns <= static_cast<double>(cpu_reference - cpu_submit + max_deviation)) ||
+		age_ns >= static_cast<double>(cpu_reference))
+		return 0;
+	return cpu_reference - static_cast<std::uint64_t>(age_ns);
+}
 } // namespace GSVulkanGPUFrameTiming

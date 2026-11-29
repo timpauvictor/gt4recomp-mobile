@@ -63,6 +63,8 @@ public:
 #ifdef __ANDROID__
 	__fi u64 GetDisplayTimingGeneration() const { return m_display_timing_generation; }
 	__fi u32 NextDisplayTimingID() { return ++m_display_timing_id; }
+	__fi u64 GetDisplayAcquireBegin() const { return m_display_acquire_begin; }
+	__fi u64 GetDisplayAcquireEnd() const { return m_display_acquire_end; }
 #endif
 	__fi VkSwapchainKHR GetSwapChain() const { return m_swap_chain; }
 	__fi const VkSwapchainKHR* GetSwapChainPtr() const { return &m_swap_chain; }
@@ -154,6 +156,8 @@ private:
 #ifdef __ANDROID__
 	u64 m_display_timing_generation = 0;
 	u32 m_display_timing_id = 0;
+	u64 m_display_acquire_begin = 0;
+	u64 m_display_acquire_end = 0;
 #endif
 
 	std::vector<std::unique_ptr<GSTextureVK>> m_images;

@@ -943,6 +943,8 @@ bool VKSwapChain::CreateSwapChain()
 #ifdef __ANDROID__
 	m_display_timing_generation = s_display_timing_generation.fetch_add(1, std::memory_order_relaxed) + 1;
 	m_display_timing_id = 0;
+	m_display_acquire_begin = 0;
+	m_display_acquire_end = 0;
 #endif
 
 	// Now destroy the old swap chain, since it's been recreated.
@@ -1090,9 +1092,21 @@ VkResult VKSwapChain::AcquireNextImage()
 	// ms), so this cannot trip during normal rendering.
 	static constexpr u64 ACQUIRE_TIMEOUT_NS = 2'000'000'000ull;
 	VkResult res = GSVulkanWaitTiming::Measure("acquire", [&] {
-		return vkAcquireNextImageKHR(GSDeviceVK::GetInstance()->GetDevice(), m_swap_chain,
+#ifdef __ANDROID__
+		const bool trace_acquire = GSDeviceVK::GetInstance()->GetOptionalExtensions().vk_google_display_timing;
+		const u64 begin = trace_acquire ? GSVulkanWaitTiming::MonotonicNanoseconds() : 0;
+#endif
+		const VkResult result = vkAcquireNextImageKHR(GSDeviceVK::GetInstance()->GetDevice(), m_swap_chain,
 			ACQUIRE_TIMEOUT_NS, m_semaphores[m_current_semaphore].available_semaphore, VK_NULL_HANDLE,
 			&m_current_image);
+#ifdef __ANDROID__
+		if (trace_acquire && (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR))
+		{
+			m_display_acquire_end = GSVulkanWaitTiming::MonotonicNanoseconds();
+			m_display_acquire_begin = begin;
+		}
+#endif
+		return result;
 	});
 	if (stats)
 	{
@@ -1136,12 +1150,16 @@ void VKSwapChain::ReleaseCurrentImage()
 			LOG_VULKAN_ERROR(res, "vkReleaseSwapchainImages() failed: ");
 	}
 
-	m_image_acquire_result.reset();
+	ResetImageAcquireResult();
 }
 
 void VKSwapChain::ResetImageAcquireResult()
 {
 	m_image_acquire_result.reset();
+#ifdef __ANDROID__
+	m_display_acquire_begin = 0;
+	m_display_acquire_end = 0;
+#endif
 }
 
 bool VKSwapChain::ResizeSwapChain(u32 new_width, u32 new_height, float new_scale)
