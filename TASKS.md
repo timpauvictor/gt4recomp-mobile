@@ -4262,3 +4262,10 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Acceptance:** Install the signed combined build over GT4-dev, verify 2x malisx2 and its matching fast shader seed, and confirm the existing replay is visible.
 - **Result:** The final APK verified on device and was left in Replay Theater with the existing GT4-dev replay available.
 - **Research summary:** [Retroid final 2x play build](docs/journal/2026-12-04.md#retroid-final-2x-play-build).
+
+### TASK-258 — Identify a sustained Mali-G77 readback test scene (2026-12-04)
+
+- **Branch:** `task/258-retroid-motegi-readbacks`.
+- **Acceptance:** Measure a World Circuit driving window without shader misses and distinguish readback overlap on long and regular presentation intervals.
+- **Result:** Motegi West showed 441 forced Vulkan downloads and 19 long gaps in 23 seconds. The downloads overlapped 17 long gaps and 564 of 1,342 regular intervals.
+- **Research summary:** [Motegi West measurements](docs/journal/2026-12-04.md#retroid-eight-course-spir-v-training).
