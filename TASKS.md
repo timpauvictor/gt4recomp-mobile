@@ -4119,3 +4119,10 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Acceptance:** Attribute synchronous TFX stalls to shader-module work or the final driver pipeline call and check whether the offending selectors survive a restart.
 - **Result:** The slow builds spent 130–136 ms in shader-module work and under 3 ms in pipeline creation. Both known selectors cleared the measured window after being learned. An uncached variant stalled later.
 - **Research summary:** [Retroid TFX hitch stage and cache identity](docs/journal/2026-12-04.md#retroid-tfx-hitch-stage-and-cache-identity).
+
+### TASK-233 — Retroid replay shader seed (2026-12-04)
+
+- **Branch:** `task/233-retroid-replay-shader-seed`, stacked on TASK-232.
+- **Acceptance:** Measure shaderc startup warm-up, record the full Laguna Seca replay, and validate a seeded fresh cache without importing the Vulkan driver blob.
+- **Result:** The fresh launch precompiled all 215 seeded pipelines locally. A selector absent from the full-replay seed still triggered a shaderc stall. Keep the warm-up opt-in and expand seed coverage before considering distribution.
+- **Research summary:** [Shaderc warm-up and full-replay seed](docs/journal/2026-12-04.md#shaderc-warm-up-and-full-replay-seed).

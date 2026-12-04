@@ -1,3 +1,13 @@
+## Retroid replay shader seed (2026-12-04)
+
+A 260-second Laguna Seca run learned 215 pipeline selectors. A fresh
+cache seeded with 807 KB of selector and SPIR-V packs built those
+pipelines locally in 113 ms on three workers. The shaderc primer paid
+its 125-128 ms first compile at startup. An unseen fragment variant
+still compiled for 129 ms during the seeded replay, so seed coverage
+is the remaining target.
+[Warm-up and seed measurements](journal/2026-12-04.md#shaderc-warm-up-and-full-replay-seed)
+
 ## Retroid TFX hitch diagnosis (2026-12-04)
 
 Isolated cache tests put 134-136 ms of the long hitch in shader-module

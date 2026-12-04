@@ -202,6 +202,13 @@ and splits shader-module work from the final pipeline call. Use a fresh
 absolute `[Folders] Cache` path in a separate GS overrides INI to
 inspect cold and warm starts without clearing the usual cache.
 
+`GT4_VULKAN_WARM_SHADERC=1` additionally primes the compiler with a
+throwaway fragment shader at Vulkan startup. It leaves the game SPIR-V
+cache untouched. For a seed-only test, copy the exact-build
+`gs_packs/` into an empty isolated cache directory and keep the driver
+pipeline blob out. The startup log reports how many learned pipelines
+were built on that device.
+
 #### Lab renderer builds and correctness checks
 
 The Linux lab can rebuild and replace just `libgt4gs.so` in the private

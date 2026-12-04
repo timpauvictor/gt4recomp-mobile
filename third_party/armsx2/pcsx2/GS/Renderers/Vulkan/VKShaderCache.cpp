@@ -22,6 +22,7 @@
 #include "fmt/format.h"
 #include "shaderc/shaderc.h"
 
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <utility>
@@ -330,8 +331,12 @@ static const char* compilation_status_to_string(shaderc_compilation_status statu
 std::optional<VKShaderCache::SPIRVCodeVector> VKShaderCache::CompileShaderToSPV(u32 stage, std::string_view source, bool debug)
 {
 	std::optional<VKShaderCache::SPIRVCodeVector> ret;
+	const char* const trace = std::getenv("GT4_VULKAN_TFX_HITCH_TRACE");
+	const bool trace_hitch = trace && trace[0] == '1' && trace[1] == '\0';
+	const auto start = trace_hitch ? Common::Timer::GetCurrentValue() : 0;
 	if (!OpenShaderCompiler())
 		return ret;
+	const auto opened = trace_hitch ? Common::Timer::GetCurrentValue() : 0;
 
 	const GSShaderCompileIndicator::CompileTimer compile_timer;
 	const GSCompileStats::ScopedTimer stats_timer(GSCompileStats::SpirvCompileNs);
@@ -355,6 +360,17 @@ std::optional<VKShaderCache::SPIRVCodeVector> VKShaderCache::CompileShaderToSPV(
 	const shaderc_compilation_result_t result = dyn_shaderc::shaderc_compile_into_spv(
 		dyn_shaderc::s_compiler, source.data(), source.length(), static_cast<shaderc_shader_kind>(stage), "source",
 		"main", options);
+	if (trace_hitch)
+	{
+		const auto finished = Common::Timer::GetCurrentValue();
+		const double total_ms = Common::Timer::ConvertValueToMilliseconds(finished - start);
+		if (total_ms >= 20.0)
+		{
+			INFO_LOG("Shaderc hitch: stage={} source={} bytes open={:.2f}ms compile={:.2f}ms",
+				stage, source.size(), Common::Timer::ConvertValueToMilliseconds(opened - start),
+				Common::Timer::ConvertValueToMilliseconds(finished - opened));
+		}
+	}
 
 	shaderc_compilation_status status = shaderc_compilation_status_null_result_object;
 	if (!result || (status = dyn_shaderc::shaderc_result_get_compilation_status(result)) != shaderc_compilation_status_success)
@@ -454,6 +470,19 @@ GSCacheFile::Stamp VKShaderCache::GetPipelineCacheStamp(bool debug)
 void VKShaderCache::Open()
 {
 	m_device = GSDeviceVK::GetInstance()->GetDevice();
+#if defined(__ANDROID__)
+	const char* const warm = std::getenv("GT4_VULKAN_WARM_SHADERC");
+	if (warm && warm[0] == '1' && warm[1] == '\0')
+	{
+		// Exercise compiler initialization and the first fragment compile before rendering.
+		// The throwaway result never enters the game shader cache.
+		const Common::Timer timer;
+		const auto spv = CompileShaderToSPV(shaderc_fragment_shader,
+			"#version 450\nlayout(location=0) out vec4 color;\nvoid main() { color = vec4(1.0); }\n", false);
+		INFO_LOG("Vulkan: shaderc warm-up {} in {:.2f} ms",
+			spv ? "completed" : "failed", timer.GetTimeMilliseconds());
+	}
+#endif
 	if (GSConfig.DisableShaderCache)
 	{
 		CreateNewPipelineCache();
