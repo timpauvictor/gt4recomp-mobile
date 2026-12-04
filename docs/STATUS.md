@@ -1,10 +1,13 @@
-## Retroid malisx2 Vulkan bring-up (2026-12-04)
+## Retroid 2x Vulkan pacing with malisx2 (2026-12-04)
 
-GT4-dev loaded malisx2 through an app-scoped switch and played the
-Laguna Seca replay at 2x with in-tile framebuffer feedback. The short run
-verified presentation. Fixed-frame parity and repeated 60-second pacing
-comparisons are pending.
-[Details](journal/2026-12-04.md#retroid-malisx2-driver-bring-up)
+In a bracketed 60-second Laguna Seca comparison, stock had 84 and 86
+display gaps over 20 ms. malisx2 recorded 5 with in-tile fetch and 78
+with the barrier fallback. The largest in-tile hitch overlapped a
+135.2 ms synchronous TFX pipeline compile. A consecutive 35-second
+in-tile replay had zero long display gaps. The fixed dump differed in
+32 of 34 frame hashes, with sampled channel differences up to 8/255.
+The user accepted those sampled visual differences for performance testing.
+[Measurements](journal/2026-12-04.md#retroid-2-in-tile-feedback-pacing)
 
 ## Retroid thread placement (2026-11-29)
 

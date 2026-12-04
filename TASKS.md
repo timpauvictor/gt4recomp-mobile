@@ -4110,5 +4110,5 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 
 - **Branch:** `task/231-retroid-malisx2-loader`, stacked on TASK-230.
 - **Acceptance:** Load malisx2 in GT4-dev on the Retroid without replacing the system Vulkan driver, and verify replay presentation at 2x.
-- **Result:** Device and GPU readback smoke tests passed. GT4-dev identified malisx2 in the Vulkan renderer and presented the Laguna Seca replay at 2x. Fixed-frame parity and performance comparison are follow-up work.
+- **Result:** Device and GPU readback smoke tests passed. GT4-dev identified malisx2 in the Vulkan renderer and presented the Laguna Seca replay at 2x. In 60-second tests, in-tile fetch cut long gaps to 5 versus 84 and 86 on stock and 78 on the same driver with barrier fallback. Sampled visual differences were accepted for the performance experiment.
 - **Research summary:** [Retroid malisx2 driver bring-up](docs/journal/2026-12-04.md#retroid-malisx2-driver-bring-up).
