@@ -1,7 +1,8 @@
 ## Retroid hybrid shader and glare compute trials (2026-12-04)
 
-The Infineon fallback rendered while the exact shader compiled on a
-worker. The live timing comparison and fixed-input parity continue.
+The hybrid shader matched 244 frames and 55 FIFO replies and moved
+the controlled Motegi grid compile off the GS thread. All four
+2x runs made the refresh around the miss.
 The existing 2x Motegi glare pass took 0.803 ms on the Mali-G77.
 Fused compute took about 1.615 ms before export and missed exact parity
 with a non-flat source. The compute candidate was rejected for live use.

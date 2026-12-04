@@ -4310,7 +4310,7 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 
 - **Branch:** `task/265-retroid-hybrid-tfx`.
 - **Acceptance:** Compare pixel output and 2x frame delivery on an exercised fallback. Confirm the exact specialization runs off the GS thread.
-- **Progress:** Recovered the exact Infineon GLSL and reproduced background compilation on device. Fixed-input parity and the timing bracket are pending.
+- **Result:** Forced fallback matched 244 frames and 55 FIFO replies. Both live candidates moved the reproduced grid compile off the GS thread. All four live arms made the refresh around the miss. Retained as an opt-in experiment.
 - **Evidence:** [Retroid hybrid TFX experiment](docs/journal/2026-12-04.md#infineon-hybrid-shader).
 
 ### TASK-266 — Try fusing the Retroid Motegi glare pair in compute (2026-12-04)
