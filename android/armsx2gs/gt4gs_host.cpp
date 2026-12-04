@@ -33,6 +33,10 @@
 #include <GLES2/gl2.h>
 #endif
 #include "pcsx2/GS/Renderers/Common/GSDevice.h"
+#if defined(ARMSX2_USE_ADRENOTOOLS)
+#include "pcsx2/GS/Renderers/Vulkan/VKLoader.h"
+#include <dlfcn.h>
+#endif
 #include "pcsx2/GSDumpReplayer.h"
 #include "pcsx2/Host.h"
 #include "pcsx2/PerformanceMetrics.h"
@@ -866,6 +870,32 @@ int gt4gs_start(const Gt4gsStartInfo *info) {
       }
       break;
   }
+  const char *const malisx2 = std::getenv("GT4_GS_MALISX2");
+  if (malisx2 && std::strcmp(malisx2, "1") == 0) {
+#if defined(ARMSX2_USE_ADRENOTOOLS)
+    Dl_info library{};
+    const bool located = dladdr(&s_started, &library) != 0 && library.dli_fname;
+    if (!located || renderer != GSRendererType::VK) {
+      s_error_text = "malisx2 requires Vulkan and an extracted GT4GS library";
+      return -1;
+    }
+    const std::string directory(Path::GetDirectory(library.dli_fname));
+    if (directory.empty() || directory.find('!') != std::string::npos) {
+      s_error_text = "malisx2 requires extracted APK native libraries";
+      return -1;
+    }
+    Vulkan::SetCustomDriverPath(directory.c_str(), "libvulkan_malisx2.so", nullptr, directory.c_str(), true);
+    LogLine("Vulkan: malisx2 requested (required)");
+#else
+    s_error_text = "malisx2 requires a GT4GS build with custom Vulkan driver support";
+    return -1;
+#endif
+  }
+#if defined(ARMSX2_USE_ADRENOTOOLS)
+  else {
+    Vulkan::SetCustomDriverPath(nullptr, nullptr, nullptr, nullptr, false);
+  }
+#endif
   s_settings.SetIntValue("EmuCore/GS", "Renderer", static_cast<int>(renderer));
   switch (renderer) {
     case GSRendererType::VK: s_renderer_name = "Vulkan"; break;

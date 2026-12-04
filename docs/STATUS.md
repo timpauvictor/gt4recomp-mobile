@@ -1,3 +1,11 @@
+## Retroid malisx2 Vulkan bring-up (2026-12-04)
+
+GT4-dev loaded malisx2 through an app-scoped switch and played the
+Laguna Seca replay at 2x with in-tile framebuffer feedback. The short run
+verified presentation. Fixed-frame parity and repeated 60-second pacing
+comparisons are pending.
+[Details](journal/2026-12-04.md#retroid-malisx2-driver-bring-up)
+
 ## Retroid thread placement (2026-11-29)
 
 The emulation core's CPU Thread ran mostly on the little cores, but keeping

@@ -44,6 +44,17 @@ write_svnrev_h()
 
 add_subdirectory("${ARMSX2_ROOT}/common" "${CMAKE_BINARY_DIR}/common")
 add_subdirectory("${ARMSX2_ROOT}/3rdparty/libretro" "${CMAKE_BINARY_DIR}/3rdparty/libretro")
+# Optional app-scoped Vulkan driver support for the Android lab build.
+set(GT4GS_ADRENOTOOLS_SOURCE "" CACHE PATH "libadrenotools source for the GT4GS driver lab")
+if(GT4GS_ADRENOTOOLS_SOURCE)
+  add_subdirectory("${GT4GS_ADRENOTOOLS_SOURCE}" "${CMAKE_BINARY_DIR}/adrenotools" EXCLUDE_FROM_ALL)
+  # Keep the hook RELRO range fully mapped on Android 13's 4 KiB linker.
+  foreach(hook IN ITEMS main_hook hook_impl)
+    target_link_options(${hook} PRIVATE -Wl,-z,separate-loadable-segments
+        -Wl,-z,max-page-size=4096 -Wl,-z,common-page-size=4096)
+  endforeach()
+  set(ARMSX2_USE_ADRENOTOOLS ON)
+endif()
 add_subdirectory("${ARMSX2_ROOT}/pcsx2" "${CMAKE_BINARY_DIR}/pcsx2")
 
 # 7-Zip's AES code (3rdparty/lzma) takes its hardware path on arm64 and asks clang for `target("crypto")`; NDK 26's

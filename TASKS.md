@@ -4105,3 +4105,10 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Acceptance:** Find where the emulation core's "CPU Thread" runs on the Retroid, then test whether keeping it (and the game's `gt4-vu1` worker) on the performance cores improves probe-free 2x pacing.
 - **Result:** The CPU Thread ran about 86% on the Cortex-A55 cores in the baseline trace, and the boot-time pin does not hold. Pinning it, alone or with `gt4-vu1`, moved it to the big cores but did not improve pacing; the pinned runs had more long display gaps. Both switches stay off by default.
 - **Research summary:** [Retroid thread placement](docs/journal/2026-11-29.md#retroid-thread-placement).
+
+### TASK-231 — Retroid malisx2 Vulkan bring-up (2026-12-04)
+
+- **Branch:** `task/231-retroid-malisx2-loader`, stacked on TASK-230.
+- **Acceptance:** Load malisx2 in GT4-dev on the Retroid without replacing the system Vulkan driver, and verify replay presentation at 2x.
+- **Result:** Device and GPU readback smoke tests passed. GT4-dev identified malisx2 in the Vulkan renderer and presented the Laguna Seca replay at 2x. Fixed-frame parity and performance comparison are follow-up work.
+- **Research summary:** [Retroid malisx2 driver bring-up](docs/journal/2026-12-04.md#retroid-malisx2-driver-bring-up).

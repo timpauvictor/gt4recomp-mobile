@@ -170,6 +170,32 @@ simpleperf analysis, use `export_simpleperf_samples.py` and
 [device investigation journal](../docs/journal/2026-11-29.md#retroid-2x-performance-findings)
 describe the required inputs and evidence limits.
 
+#### App-scoped malisx2 on the Retroid
+
+Build the driver in [ZyqDriversMali](https://github.com/timpauvictor/ZyqDriversMali)
+and use the resulting ARM64 `libvulkan_malisx2.so`. For the renderer, configure
+the lab build with `-DGT4GS_ADRENOTOOLS_SOURCE=/absolute/path/to/libadrenotools`.
+The tested source is [libadrenotools 8fae8ce](https://github.com/bylaws/libadrenotools/tree/8fae8ce254dfc1344527e05301e43f37dea2df80)
+with its pinned submodule initialized. Set `GT4GS_FRONTEND_DIR` to the checkout's
+`android/armsx2gs` to pick up the driver selector. Build `gt4gs` and
+`main_hook`. The latter also builds `hook_impl`.
+
+Use the installed GT4-dev APK as the base. Keep a copy for rollback. Package
+the four libraries and enable native library extraction with the helper.
+
+```sh
+python3 android/tools/package_malisx2_dev_apk.py \
+  "$base_apk" "$renderer" "$driver" "$main_hook" "$hook_impl" "$unsigned_apk"
+```
+
+Align and sign with the existing GT4-dev key, verify the package and
+certificate, and use `adb install -r` to preserve the dev replay card.
+Save the original external `debug.env`, then add `GT4_GS_MALISX2=1` for the
+candidate session with the ARMSX2 Vulkan backend. A requested driver load
+must succeed. Check for `VK: driver is malisx2` and the swapchain line in
+the same game process. Remove the setting and start a fresh game process
+to use the stock driver again.
+
 #### Lab renderer builds and correctness checks
 
 The Linux lab can rebuild and replace just `libgt4gs.so` in the private
