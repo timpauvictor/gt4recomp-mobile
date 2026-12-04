@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Join guest FIFO requests to Vulkan downloads and shader compilation on GS."""
+"""Join guest FIFO requests to GS service, Vulkan downloads and shader compilation."""
 
 import argparse
 from collections import defaultdict
@@ -10,7 +10,7 @@ import re
 
 
 PREFIX = re.compile(r"^\s*\d+\.\d+\s+(\d+)\s+(\d+)\s+[A-Z]\s+GT4VulkanTiming:\s+")
-EVENTS = {"gs_fifo", "vk_readback", "vk_spirv_compile"}
+EVENTS = {"gs_fifo", "gs_fifo_phase", "vk_readback", "vk_spirv_compile"}
 NS_PER_MS = 1_000_000
 
 
@@ -53,10 +53,26 @@ def analyze(lines, pid=None, qwords=None):
             if qwords is not None and size != qwords:
                 continue
             traced = process in shader_tracing
+            phases = [span for span in records["gs_fifo_phase"]
+                      if request.begin <= span.begin <= span.end <= request.end
+                      and int(span.fields["qwords"]) == size]
+            services = [span for span in phases if span.fields["phase"] == "service"]
+            service = services[0] if len(services) == 1 else None
             downloads = [span for span in records["vk_readback"]
                          if request.begin <= span.begin <= span.end <= request.end]
             threads = {span.tid for span in downloads}
             gs_tid = next(iter(threads)) if len(threads) == 1 else None
+            if service is not None:
+                gs_tid = service.tid
+                downloads = [span for span in downloads if span.tid == service.tid
+                             and service.begin <= span.begin <= span.end <= service.end]
+            phase_ms = defaultdict(float)
+            if service is not None:
+                for span in phases:
+                    name = span.fields["phase"]
+                    if (name != "service" and span.tid == service.tid
+                            and service.begin <= span.begin <= span.end <= service.end):
+                        phase_ms[name] += (span.end - span.begin) / NS_PER_MS
             first_download = min((span.begin for span in downloads), default=None)
             compiles = [span for span in records["vk_spirv_compile"]
                         if span.tid == gs_tid and span.begin < request.end and span.end > request.begin]
@@ -71,6 +87,13 @@ def analyze(lines, pid=None, qwords=None):
                 "qwords": size,
                 "begin_ns": request.begin,
                 "fifo_ms": round((request.end - request.begin) / NS_PER_MS, 3),
+                "queue_to_service_ms": (round((service.begin - request.begin) / NS_PER_MS, 3)
+                                        if service is not None else None),
+                "service_ms": (round((service.end - service.begin) / NS_PER_MS, 3)
+                               if service is not None else None),
+                "service_phases_ms": {name: round(ms, 3) for name, ms in phase_ms.items()},
+                "service_before_download_ms": (round((first_download - service.begin) / NS_PER_MS, 3)
+                                                if service is not None and first_download is not None else None),
                 "download_flushes": len(downloads),
                 "forced_submits": sum(span.fields["mode"] == "submit" for span in downloads),
                 "download_ms": round(sum(span.end - span.begin for span in downloads) / NS_PER_MS, 3),

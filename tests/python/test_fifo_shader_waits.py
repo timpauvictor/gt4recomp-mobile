@@ -40,3 +40,20 @@ class FifoShaderWaitTests(unittest.TestCase):
         traced_request, = analyze([row(11, 21, "vk_spirv_trace enabled"), *rows])
         self.assertEqual(traced_request["gs_shader_compile_ms"], 0.0)
         self.assertEqual(traced_request["forced_submits"], 0)
+
+    def test_service_splits_queued_work_and_ignores_other_threads(self):
+        rows = [
+            row(11, 20, "gs_fifo frame=50 qwords=512 begin_ns=1000000 end_ns=12000000"),
+            row(11, 21, "gs_fifo_phase phase=service qwords=512 begin_ns=5000000 end_ns=11000000"),
+            row(11, 21, "gs_fifo_phase phase=drain_before qwords=512 begin_ns=5100000 end_ns=7900000"),
+            row(11, 22, "gs_fifo_phase phase=drain_before qwords=512 begin_ns=5100000 end_ns=7900000"),
+            row(11, 21, "vk_readback mode=submit fence=12 begin_ns=8000000 end_ns=9500000"),
+            row(11, 22, "vk_readback mode=submit fence=12 begin_ns=8000000 end_ns=9500000"),
+        ]
+        request, = analyze(rows)
+        self.assertEqual(request["gs_tid"], 21)
+        self.assertEqual(request["queue_to_service_ms"], 4.0)
+        self.assertEqual(request["service_ms"], 6.0)
+        self.assertEqual(request["service_phases_ms"], {"drain_before": 2.8})
+        self.assertEqual(request["service_before_download_ms"], 3.0)
+        self.assertEqual(request["download_ms"], 1.5)

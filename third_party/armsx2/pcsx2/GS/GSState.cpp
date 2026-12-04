@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "GS/GSState.h"
+#include "GS/Renderers/Vulkan/GSVulkanWaitTiming.h"
 #include "GS/GSDump.h"
 #include "GS/Renderers/Common/GSFastStencilShadow.h"
 #ifdef __ANDROID__
@@ -4659,7 +4660,7 @@ void GSState::Write(const u8* mem, int len)
 
 void GSState::InitReadFIFO(u8* mem, int len)
 {
-	DrainBackQueue();
+	GSVulkanWaitTiming::MeasureFifoPhase("drain_before", len, [this]() { DrainBackQueue(); });
 
 	// No size or already a transfer in progress.
 	if (len <= 0 || m_tr.total != 0)
@@ -4673,7 +4674,7 @@ void GSState::InitReadFIFO(u8* mem, int len)
 
 	const u16 bpp = GSLocalMemory::m_psm[m_env.BITBLTBUF.SPSM].trbpp;
 
-	CheckWriteOverlap(false, true);
+	GSVulkanWaitTiming::MeasureFifoPhase("check_overlap", len, [this]() { CheckWriteOverlap(false, true); });
 
 	if (!m_tr.Update(w, h, bpp, len))
 		return;
@@ -4684,13 +4685,18 @@ void GSState::InitReadFIFO(u8* mem, int len)
 
 	// CheckWriteOverlap above may have flushed pending draws into records;
 	// they must land in local memory before the TC readback and image read.
-	DrainBackQueue();
+	GSVulkanWaitTiming::MeasureFifoPhase("drain_after", len, [this]() { DrainBackQueue(); });
 
 	if (m_tr.x == sx && m_tr.y == sy)
-		m_mem_target->InvalidateLocalMem(m_env.BITBLTBUF, r);
+	{
+		GSVulkanWaitTiming::MeasureFifoPhase("invalidate_local", len,
+			[this, &r]() { m_mem_target->InvalidateLocalMem(m_env.BITBLTBUF, r); });
+	}
 
 	// Read the image all in one go.
-	m_mem_target->m_mem.ReadImageX(m_tr.x, m_tr.y, m_tr.buff, m_tr.total, m_env.BITBLTBUF, m_env.TRXPOS, m_env.TRXREG);
+	GSVulkanWaitTiming::MeasureFifoPhase("read_image", len, [this]() {
+		m_mem_target->m_mem.ReadImageX(m_tr.x, m_tr.y, m_tr.buff, m_tr.total, m_env.BITBLTBUF, m_env.TRXPOS, m_env.TRXREG);
+	});
 
 	if (GSConfig.SaveTransferImages && GSConfig.ShouldDump(s_n, g_perfmon.GetFrame()))
 	{

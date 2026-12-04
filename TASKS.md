@@ -4203,3 +4203,10 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Acceptance:** Measure the same shaders in a bracketed 2x cold-cache test, compare warm GPU timing, and require exact dump-frame parity.
 - **Result:** Disabling shaderc optimization reduced combined time for 312 common shaders from 4.3–4.4 s to 1.3 s. Warm GPU submit medians were 5.78 and 5.84 ms. The 34-frame dump matched exactly. The faster mode remains an opt-in.
 - **Research summary:** [Retroid shaderc optimization level](docs/journal/2026-12-04.md#retroid-shaderc-optimization-level).
+
+### TASK-251 — Separate queued Retroid GS work from FIFO service (2026-12-04)
+
+- **Branch:** `task/251-retroid-fifo-service-timings`, stacked on TASK-250.
+- **Acceptance:** Distinguish queued time, real FIFO service, and nested Vulkan download in the same logged request.
+- **Result:** The slowest sampled Infineon 8 KiB read took 46.2 ms, including 38.7 ms before GS service and a 7.3 ms Vulkan download. The measured service phase before download took 0.1 ms.
+- **Research summary:** [Retroid FIFO queue and service split](docs/journal/2026-12-04.md#retroid-fifo-queue-and-service-split).

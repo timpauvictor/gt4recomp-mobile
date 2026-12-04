@@ -1,3 +1,11 @@
+## Retroid FIFO queue and service split (2026-12-04)
+
+The slowest newly profiled Infineon 8 KiB FIFO read took 46 ms.
+It waited 39 ms before the GS could start servicing it, then spent
+7.3 ms downloading. Local FIFO preparation before the download took
+about 0.1 ms.
+[Phase timings](journal/2026-12-04.md#retroid-fifo-queue-and-service-split)
+
 ## Retroid shaderc optimization experiment (2026-12-04)
 
 Skipping shaderc's optimization passes cut the combined time for 312

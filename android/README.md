@@ -256,6 +256,10 @@ Under `GT4VulkanTiming`, `gs_fifo` records the guest request's frame,
 qword count and duration. `vk_readback` records whether the Vulkan
 download submitted a command buffer or waited for an existing fence.
 Both log monotonic nanosecond timestamps for Perfetto correlation.
+With the FIFO service probe present, `gs_fifo_phase` marks when the GS
+thread starts servicing the request and times its drain, overlap checks
+and local-memory work. Run `analyze_fifo_shader_waits.py` on a monotonic
+log to separate the time before GS service from the Vulkan download.
 
 For a readback-kick A/B, set `GT4_VULKAN_READBACK_KICK_PASSES` to a
 positive pass count. The default is eight. The largest unsigned 32-bit

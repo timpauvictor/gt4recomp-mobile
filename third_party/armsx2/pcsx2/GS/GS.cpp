@@ -23,6 +23,7 @@
 #include "GS/Renderers/Common/GSHeadlessPresent.h"
 #include "GS/Renderers/Null/GSDeviceNone.h"
 #include "GS/Renderers/Null/GSRendererNull.h"
+#include "GS/Renderers/Vulkan/GSVulkanWaitTiming.h"
 #include "GS/Renderers/HW/GSRendererHW.h"
 #include "GS/Renderers/HW/GSHwHack.h"
 #include "GS/Renderers/HW/GSDrawLog.h"
@@ -661,8 +662,10 @@ void GSwriteCSR(u32 csr)
 void GSInitAndReadFIFO(u8* mem, u32 size)
 {
 	GL_PERF("Init and read FIFO %u qwc", size);
-	GSParseTarget()->InitReadFIFO(mem, size);
-	GSParseTarget()->ReadFIFO(mem, size);
+	GSVulkanWaitTiming::MeasureFifoPhase("service", size, [&]() {
+		GSParseTarget()->InitReadFIFO(mem, size);
+		GSParseTarget()->ReadFIFO(mem, size);
+	});
 }
 
 void GSReadLocalMemoryUnsync(u8* mem, u32 qwc, u64 BITBLITBUF, u64 TRXPOS, u64 TRXREG)

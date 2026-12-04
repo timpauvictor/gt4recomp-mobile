@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #pragma once
+#include <cstdint>
 
 #ifdef __ANDROID__
 #include <android/log.h>
@@ -50,5 +51,26 @@ inline auto Measure([[maybe_unused]] const char* operation, Call&& call)
 	}
 #endif
 	return call();
+}
+
+template <typename Call>
+inline void MeasureFifoPhase([[maybe_unused]] const char* phase, [[maybe_unused]] uint32_t qwords, Call&& call)
+{
+#ifdef __ANDROID__
+	if (Enabled())
+	{
+		const uint64_t begin_ns = MonotonicNanoseconds();
+		call();
+		const uint64_t end_ns = MonotonicNanoseconds();
+		if (begin_ns != 0 && end_ns >= begin_ns)
+		{
+			__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
+				"gs_fifo_phase phase=%s qwords=%u begin_ns=%" PRIu64 " end_ns=%" PRIu64,
+				phase, qwords, begin_ns, end_ns);
+		}
+		return;
+	}
+#endif
+	call();
 }
 } // namespace GSVulkanWaitTiming
