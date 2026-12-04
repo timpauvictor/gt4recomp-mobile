@@ -1,3 +1,10 @@
+## Retroid optional display-filter startup (2026-12-04)
+
+Cold Vulkan initialization fell from 1.91 s to 1.02 s when the
+Android opt-in deferred disabled CAS, SGSR and FSR1 pipelines.
+The selected-filter test follows the same normal compute path.
+[Cold-start measurements](journal/2026-12-04.md#retroid-optional-compute-filters)
+
 ## Retroid eight-course SPIR-V seed (2026-12-04)
 
 The World Circuit training pass retained 313 game and 76 device

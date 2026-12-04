@@ -197,8 +197,7 @@ describe the required inputs and evidence limits.
 
 #### App-scoped malisx2 on the Retroid
 
-Build the driver in [ZyqDriversMali](https://github.com/timpauvictor/ZyqDriversMali)
-and use the resulting ARM64 `libvulkan_malisx2.so`. For the renderer, configure
+Build the ARM64 `libvulkan_malisx2.so` in the lab's [malisx2 fork](https://github.com/timpauvictor/malisx2). For the renderer, configure
 the lab build with `-DGT4GS_ADRENOTOOLS_SOURCE=/absolute/path/to/libadrenotools`.
 The tested source is [libadrenotools 8fae8ce](https://github.com/bylaws/libadrenotools/tree/8fae8ce254dfc1344527e05301e43f37dea2df80)
 with its pinned submodule initialized. Set `GT4GS_FRONTEND_DIR` to the checkout's
@@ -265,16 +264,21 @@ GLSL-to-SPIR-V compilation. This mode uses its own SPIR-V packs and
 driver-cache stamp. Use matching seed packs and compare rendered
 output and warm GPU timings before basing a device profile on it.
 
+`GT4_VULKAN_DEFER_UNUSED_FILTERS=1` skips startup pipelines for disabled
+CAS, SGSR and FSR1 on the Android Vulkan lab build. A configured filter
+still initializes during renderer startup. A later filter selection
+can initialize its pipeline on first use.
+
 #### Lab renderer builds and correctness checks
 
 The Linux lab can rebuild and replace just `libgt4gs.so` in the private
 GT4-dev APK. The configured ARM64 build directory is
 `/tmp/gt4-gs-build-tools/renderer`. Its CMake source is the checkout's
-`third_party/armsx2` Android entry point, while `GT4GS_FRONTEND_DIR`
-points to `/tmp/gt4-gs-build-tools/source/android/armsx2gs`. Verify both
-paths in `CMakeCache.txt` before building. For changes in
-`android/armsx2gs`, copy the intended changed frontend files into that lab
-source directory. Changes in `third_party/armsx2` build from the checkout.
+`third_party/armsx2` Android entry point and the active
+`GT4GS_FRONTEND_DIR` points to this checkout's `android/armsx2gs`.
+Verify both paths in `CMakeCache.txt` before building. If an older lab
+build points to a staging directory, reconfigure it to use the intended
+frontend checkout before packaging.
 
 On this host the private helper
 `private/retroid-evidence/gs-packaged-smoke/rebuild-install.sh` takes the

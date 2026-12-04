@@ -4248,3 +4248,10 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Acceptance:** Complete the remaining World Circuit training windows and verify both portable SPIR-V pack payloads.
 - **Result:** The expanded archive contains 313 game and 76 device records, with the original five-course seed payloads verified unchanged. A Fuji repeat compiled no new shaders in its measured race window.
 - **Research summary:** [Retroid eight-course SPIR-V training](docs/journal/2026-12-04.md#retroid-eight-course-spir-v-training).
+
+### TASK-256 — Defer disabled Vulkan compute filters in the Retroid lab (2026-12-04)
+
+- **Branch:** `task/254-retroid-final-play`.
+- **Acceptance:** Skip startup shader work for disabled filters, preserve configured filters, and leave the candidate opt-in.
+- **Result:** Two matching cold-cache controls initialized Vulkan in about 1.91 s. Two deferred runs initialized in about 1.02 s with only the required spin compute shader compiled. Individual CAS, SGSR and FSR1 boots compiled their configured modules and reached the title.
+- **Research summary:** [Retroid optional compute filters](docs/journal/2026-12-04.md#retroid-optional-compute-filters).
