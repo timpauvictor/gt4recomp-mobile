@@ -4234,3 +4234,10 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Acceptance:** Symbolize the queued work before a long readback and bracket the Retroid-specific ARM64 compiler target.
 - **Result:** The first sampled Infineon 35.7 ms wait was dominated by native pipeline creation. The learned cache and same-APK restart removed those compiler stacks from the sampled FIFO windows. Six Suzuka runs gave overlapping pacing and readback timings across compiler targets.
 - **Research summary:** [Retroid native graphics pipeline CPU profile](docs/journal/2026-12-04.md#retroid-native-graphics-pipeline-cpu-profile).
+
+### TASK-254 — Research the Retroid Mali-G77 driver boundary (2026-12-04)
+
+- **Branch:** `task/254-retroid-final-play`.
+- **Acceptance:** Use exact on-device attribution and driver source to rank boundary experiments with observable gates and correctness checks.
+- **Result:** Isolated native cache reuse, identified an asynchronous flush opportunity, and documented experiments for fragment-stage cache keying, image copies, FIFO transfer routing, and tile barriers.
+- **Research summary:** [Mali-G77 driver boundary research](docs/journal/2026-12-04.md#mali-g77-driver-boundary-research).
