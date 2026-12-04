@@ -4196,3 +4196,10 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Acceptance:** Warm TFX's GLSL version through the existing opt-in, demonstrate a shorter compile and presentation gap for the same uncached shader, and verify identical cached SPIR-V.
 - **Result:** At 2x on Fuji, 460 priming reduced the matching shader from 129 ms to 11–12 ms and the presentation gap from 167 ms to 33–50 ms. Cache payloads in the first pair matched byte-for-byte.
 - **Research summary:** [Retroid GLSL compiler warm-up](docs/journal/2026-12-04.md#retroid-glsl-compiler-warm-up).
+
+### TASK-250 — Compare shaderc optimization levels on the Retroid (2026-12-04)
+
+- **Branch:** `task/250-retroid-shaderc-no-optimize`, stacked on TASK-247.
+- **Acceptance:** Measure the same shaders in a bracketed 2x cold-cache test, compare warm GPU timing, and require exact dump-frame parity.
+- **Result:** Disabling shaderc optimization reduced combined time for 312 common shaders from 4.3–4.4 s to 1.3 s. Warm GPU submit medians were 5.78 and 5.84 ms. The 34-frame dump matched exactly. The faster mode remains an opt-in.
+- **Research summary:** [Retroid shaderc optimization level](docs/journal/2026-12-04.md#retroid-shaderc-optimization-level).

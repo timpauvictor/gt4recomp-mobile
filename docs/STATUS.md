@@ -1,3 +1,11 @@
+## Retroid shaderc optimization experiment (2026-12-04)
+
+Skipping shaderc's optimization passes cut the combined time for 312
+matching Infineon shaders from 4.3–4.4 s to 1.3 s. The warm driving GPU
+submit medians were 5.78 and 5.84 ms. All 34 Laguna dump-frame hashes
+matched. The Android setting is opt-in and uses distinct cache stamps.
+[Compiler, pacing and parity evidence](journal/2026-12-04.md#retroid-shaderc-optimization-level)
+
 ## Retroid GLSL compiler warm-up (2026-12-04)
 
 The Android shaderc primer uses GLSL 460 core, the same version as TFX.

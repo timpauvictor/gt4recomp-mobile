@@ -335,6 +335,21 @@ static const char* compilation_status_to_string(shaderc_compilation_status statu
 	return "unknown_error";
 }
 
+static shaderc_optimization_level GetShaderOptimizationLevel(bool debug)
+{
+	if (debug)
+		return shaderc_optimization_level_zero;
+#ifdef __ANDROID__
+	static const bool skip_optimization = [] {
+		const char* value = std::getenv("GT4_VULKAN_SHADERC_NO_OPTIMIZE");
+		return value && value[0] == '1' && value[1] == '\0';
+	}();
+	if (skip_optimization)
+		return shaderc_optimization_level_zero;
+#endif
+	return shaderc_optimization_level_performance;
+}
+
 std::optional<VKShaderCache::SPIRVCodeVector> VKShaderCache::CompileShaderToSPV(u32 stage, std::string_view source, bool debug)
 {
 	std::optional<VKShaderCache::SPIRVCodeVector> ret;
@@ -361,8 +376,7 @@ std::optional<VKShaderCache::SPIRVCodeVector> VKShaderCache::CompileShaderToSPV(
 	if (debug)
 		dyn_shaderc::shaderc_compile_options_set_generate_debug_info(options);
 #endif
-	dyn_shaderc::shaderc_compile_options_set_optimization_level(
-		options, debug ? shaderc_optimization_level_zero : shaderc_optimization_level_performance);
+	dyn_shaderc::shaderc_compile_options_set_optimization_level(options, GetShaderOptimizationLevel(debug));
 
 	const shaderc_compilation_result_t result = dyn_shaderc::shaderc_compile_into_spv(
 		dyn_shaderc::s_compiler, source.data(), source.length(), static_cast<shaderc_shader_kind>(stage), "source",
@@ -437,7 +451,8 @@ GSCacheFile::Stamp VKShaderCache::GetSPIRVStamp(bool debug)
 	stamp.Add("shader_cache_version", SHADER_CACHE_VERSION);
 	stamp.Add("compiler", GetShaderCompilerIdentity());
 	stamp.Add("target", "vulkan1.0");
-	stamp.Add("optimization", debug ? "zero" : "performance");
+	stamp.Add("optimization",
+		GetShaderOptimizationLevel(debug) == shaderc_optimization_level_zero ? "zero" : "performance");
 #ifdef SHADERC_PCSX2_CUSTOM
 	// Debug info is non-semantic only when the device has the extension.
 	stamp.Add("debug_info", debug ? (GSDeviceVK::GetInstance()->GetOptionalExtensions().vk_khr_shader_non_semantic_info ?
@@ -471,6 +486,8 @@ GSCacheFile::Stamp VKShaderCache::GetPipelineCacheStamp(bool debug)
 	stamp.Add("driver_name", drv.driverName);
 	stamp.Add("driver_info", drv.driverInfo);
 	stamp.Add("debug", debug ? 1 : 0);
+	if (!debug && GetShaderOptimizationLevel(debug) == shaderc_optimization_level_zero)
+		stamp.Add("optimization", "zero");
 	return stamp;
 }
 

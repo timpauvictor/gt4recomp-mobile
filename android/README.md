@@ -278,6 +278,13 @@ use a different stamp and take one run to repopulate. Pipeline selectors
 retain their renderer-build identity. Vulkan builds pipelines on the device
 and manages its own driver cache blob.
 
+For a cold-cache compiler comparison on the Retroid, set
+`GT4_VULKAN_SHADERC_NO_OPTIMIZE=1` in the dev environment. The Vulkan
+renderer skips shaderc's SPIR-V optimization passes while retaining
+GLSL-to-SPIR-V compilation. This mode uses its own SPIR-V packs and
+driver-cache stamp. Use matching seed packs and compare rendered
+output and warm GPU timings before basing a device profile on it.
+
 #### Lab renderer builds and correctness checks
 
 The Linux lab can rebuild and replace just `libgt4gs.so` in the private
