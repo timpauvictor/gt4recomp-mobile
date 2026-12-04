@@ -4112,3 +4112,10 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Acceptance:** Load malisx2 in GT4-dev on the Retroid without replacing the system Vulkan driver, and verify replay presentation at 2x.
 - **Result:** Device and GPU readback smoke tests passed. GT4-dev identified malisx2 in the Vulkan renderer and presented the Laguna Seca replay at 2x. In 60-second tests, in-tile fetch cut long gaps to 5 versus 84 and 86 on stock and 78 on the same driver with barrier fallback. Sampled visual differences were accepted for the performance experiment.
 - **Research summary:** [Retroid malisx2 driver bring-up](docs/journal/2026-12-04.md#retroid-malisx2-driver-bring-up).
+
+### TASK-232 — Retroid TFX hitch diagnosis (2026-12-04)
+
+- **Branch:** `task/232-retroid-tfx-hitch`, stacked on TASK-231.
+- **Acceptance:** Attribute synchronous TFX stalls to shader-module work or the final driver pipeline call and check whether the offending selectors survive a restart.
+- **Result:** The slow builds spent 130–136 ms in shader-module work and under 3 ms in pipeline creation. Both known selectors cleared the measured window after being learned. An uncached variant stalled later.
+- **Research summary:** [Retroid TFX hitch stage and cache identity](docs/journal/2026-12-04.md#retroid-tfx-hitch-stage-and-cache-identity).

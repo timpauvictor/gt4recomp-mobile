@@ -196,6 +196,12 @@ must succeed. Check for `VK: driver is malisx2` and the swapchain line in
 the same game process. Remove the setting and start a fresh game process
 to use the stock driver again.
 
+For hitch diagnosis, set `GT4_VULKAN_TFX_HITCH_TRACE=1` in a build that
+includes the trace. The log identifies TFX builds taking 20 ms or more
+and splits shader-module work from the final pipeline call. Use a fresh
+absolute `[Folders] Cache` path in a separate GS overrides INI to
+inspect cold and warm starts without clearing the usual cache.
+
 #### Lab renderer builds and correctness checks
 
 The Linux lab can rebuild and replace just `libgt4gs.so` in the private

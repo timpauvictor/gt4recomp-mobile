@@ -8316,6 +8316,9 @@ VkShaderModule GSDeviceVK::GetTFXFragmentShader(const GSHWDrawConfig::PSSelector
 
 VkPipeline GSDeviceVK::CreateTFXPipeline(const PipelineSelector& p)
 {
+	const char* const trace = std::getenv("GT4_VULKAN_TFX_HITCH_TRACE");
+	const bool trace_hitch = trace && trace[0] == '1' && trace[1] == '\0';
+	const auto lookup_start = trace_hitch ? Common::Timer::GetCurrentValue() : 0;
 	static constexpr std::array<VkPrimitiveTopology, 3> topology_lookup = {{
 		VK_PRIMITIVE_TOPOLOGY_POINT_LIST, // Point
 		VK_PRIMITIVE_TOPOLOGY_LINE_LIST, // Line
@@ -8333,6 +8336,7 @@ VkPipeline GSDeviceVK::CreateTFXPipeline(const PipelineSelector& p)
 
 	VkShaderModule vs = GetTFXVertexShader(p.vs);
 	VkShaderModule fs = GetTFXFragmentShader(pps);
+	const auto lookup_end = trace_hitch ? Common::Timer::GetCurrentValue() : 0;
 	if (vs == VK_NULL_HANDLE || fs == VK_NULL_HANDLE)
 		return VK_NULL_HANDLE;
 
@@ -8514,7 +8518,22 @@ VkPipeline GSDeviceVK::CreateTFXPipeline(const PipelineSelector& p)
 	// Marked dirty after the create, not before: a precompile worker's create can straddle a flush
 	// on the GS thread, and a flag set before it would be cleared by that flush and the new entry
 	// never written.
+	const auto create_start = trace_hitch ? Common::Timer::GetCurrentValue() : 0;
 	VkPipeline pipeline = gpb.Create(m_device, g_vulkan_shader_cache->GetPipelineCache(false));
+	if (trace_hitch)
+	{
+		const auto end = Common::Timer::GetCurrentValue();
+		const double total_ms = Common::Timer::ConvertValueToMilliseconds(end - lookup_start);
+		if (total_ms >= 20.0)
+		{
+			INFO_LOG("TFX hitch: {} selector={:08x}/{:016x}/{:016x}/{:08x}/{:08x}/{:02x}/{:02x}"
+			         " total={:.2f}ms modules={:.2f}ms pipeline={:.2f}ms",
+				GSShaderCompileIndicator::t_background ? "worker" : "GS",
+				p.vs.key, p.ps.key_hi, p.ps.key_lo, p.key, p.bs.key, p.dss.key, p.cms.key,
+				total_ms, Common::Timer::ConvertValueToMilliseconds(lookup_end - lookup_start),
+				Common::Timer::ConvertValueToMilliseconds(end - create_start));
+		}
+	}
 	g_vulkan_shader_cache->GetPipelineCache(true);
 	if (pipeline)
 	{

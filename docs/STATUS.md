@@ -1,3 +1,12 @@
+## Retroid TFX hitch diagnosis (2026-12-04)
+
+Isolated cache tests put 134-136 ms of the long hitch in shader-module
+work, versus under 3 ms in Vulkan pipeline creation. Previously
+unrecorded selectors caused the stalls. After the two known selectors
+were saved, neither repeated in the 35-second window. A third cold
+selector compiled later in the same replay.
+[Trace and cache evidence](journal/2026-12-04.md#retroid-tfx-hitch-stage-and-cache-identity)
+
 ## Retroid 2x Vulkan pacing with malisx2 (2026-12-04)
 
 In a bracketed 60-second Laguna Seca comparison, stock had 84 and 86
