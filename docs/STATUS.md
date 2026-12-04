@@ -1,3 +1,10 @@
+## Retroid Motegi flare graphics fixture (2026-12-04)
+
+A 2x 34-frame capture contains 14 matching FIFO reads and the
+following GS draw setup. Exact table-to-draw tagging needs an
+instrumented Android game library and its pinned build inputs.
+[Capture and producer boundaries](journal/2026-12-04.md#retroid-motegi-flare-graphics-packets)
+
 ## Retroid flare attribution (2026-12-04)
 
 Motegi West traced 447 Vulkan downloads inside 64x8 PSMCT32
