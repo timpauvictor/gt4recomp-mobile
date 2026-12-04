@@ -1,3 +1,10 @@
+## Retroid flare attribution (2026-12-04)
+
+Motegi West traced 447 Vulkan downloads inside 64x8 PSMCT32
+requests in the 23-second driving window. The isolated VU1 sweep
+verified exact alpha arithmetic and a separate zero-visibility path.
+[Capture and offline checks](journal/2026-12-04.md#retroid-flare-attribution-and-vu1-check)
+
 ## Retroid 2x larger-change research (2026-12-04)
 
 Motegi West logged 441 forced downloads and 1,143 proactive kicks in

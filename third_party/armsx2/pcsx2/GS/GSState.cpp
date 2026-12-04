@@ -4689,6 +4689,16 @@ void GSState::InitReadFIFO(u8* mem, int len)
 
 	if (m_tr.x == sx && m_tr.y == sy)
 	{
+#ifdef __ANDROID__
+		if (GSVulkanWaitTiming::Enabled())
+		{
+			__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
+				"gs_fifo_source qwords=%d direction=%u sbp=%u sbw=%u psm=%u x=%d y=%d width=%d height=%d time_ns=%" PRIu64,
+				len, static_cast<unsigned>(m_env.TRXDIR.XDIR), static_cast<unsigned>(m_env.BITBLTBUF.SBP),
+				static_cast<unsigned>(m_env.BITBLTBUF.SBW), static_cast<unsigned>(m_env.BITBLTBUF.SPSM),
+				sx, sy, w, h, GSVulkanWaitTiming::MonotonicNanoseconds());
+		}
+#endif
 		GSVulkanWaitTiming::MeasureFifoPhase("invalidate_local", len,
 			[this, &r]() { m_mem_target->InvalidateLocalMem(m_env.BITBLTBUF, r); });
 	}

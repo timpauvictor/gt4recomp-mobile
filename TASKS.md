@@ -4275,3 +4275,9 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Branch:** `task/259-retroid-readback-research`.
 - **Result:** Recounted Motegi readbacks and proactive submits, traced the 2x download path, and ranked four changes with experiment and fidelity gates.
 - **Research summary:** [Retroid 2x larger-change research](docs/journal/2026-12-04.md#retroid-2x-larger-change-research).
+
+### TASK-260 — Trace Retroid flare reads and verify the VU1 consumer (2026-12-04)
+
+- **Branch:** `task/260-retroid-flare-attribution`.
+- **Result:** Verified the recurring GS descriptor and isolated VU1 semantics. Producer tagging and full-frame identity are next.
+- **Evidence:** [Motegi trace and offline VU1 check](docs/journal/2026-12-04.md#retroid-flare-attribution-and-vu1-check).
