@@ -5295,12 +5295,76 @@ void GSDeviceVK::DrawIndexedPrimitiveVSExpand(int offset, int count, bool vs_ind
 	}
 }
 
+#ifdef __ANDROID__
+namespace
+{
+enum class DrawScreenMode { Off, Trace, Glare, Ordinary };
+
+struct DrawScreenConfig
+{
+	DrawScreenMode mode = DrawScreenMode::Off;
+	u32 ordinary_key = 0;
+};
+
+DrawScreenConfig ReadDrawScreenConfig()
+{
+	const char* replay = std::getenv("GT4_GS_PARITY_REPLAY");
+	const char* selection = std::getenv("GT4_GS_DRAW_SCREEN");
+	if (!replay || std::string_view(replay) != "1" || !selection)
+		return {};
+	const std::string_view mode(selection);
+	if (mode == "trace")
+		return {DrawScreenMode::Trace};
+	if (mode == "glare")
+		return {DrawScreenMode::Glare};
+	if (mode.starts_with("ordinary:"))
+	{
+		if (const auto key = StringUtil::FromChars<u32>(mode.substr(9), 16))
+			return {DrawScreenMode::Ordinary, *key};
+	}
+	return {};
+}
+
+u32 DrawScreenStateKey(const GSHWDrawConfig& config, const GSHWDrawConfig::PSSelector& ps,
+	const GSHWDrawConfig::BlendState& blend)
+{
+	return config.traffic_primitive_class | (ps.tfx << 3) | (ps.pal_fmt << 6) |
+		(ps.ltf << 8) | (ps.point_sampler << 9) | (static_cast<u32>(ps.atst) << 10) |
+		(ps.fog << 13) | (ps.shuffle << 14) | (ps.channel << 15) |
+		(static_cast<u32>(blend.enable) << 18) | (ps.manual_lod << 19) |
+		(ps.automatic_lod << 20) | (ps.no_color << 21);
+}
+} // namespace
+#endif
+
 void GSDeviceVK::Draw(const GSHWDrawConfig& config, int offset, int count)
 {
 #ifdef __ANDROID__
 	const auto& ps = m_pipeline_selector.ps;
-	const bool feedback = m_gpu_scene_query_pool != VK_NULL_HANDLE &&
-		(config.IsFeedbackLoopRT(ps) || config.IsFeedbackLoopDepth(ps) || ps.HasColorROV() || ps.HasDepthROV());
+	static const auto screen = ReadDrawScreenConfig();
+	const bool uses_feedback = config.IsFeedbackLoopRT(ps) || config.IsFeedbackLoopDepth(ps) ||
+		ps.HasColorROV() || ps.HasDepthROV();
+	if (screen.mode != DrawScreenMode::Off)
+	{
+		const u32 key = DrawScreenStateKey(config, ps, m_pipeline_selector.bs);
+		const bool glare = uses_feedback && config.rt && config.tex &&
+			config.tex->GetWidth() == 128 && config.tex->GetHeight() == 128 &&
+			config.drawarea.eq(GSVector4i(0, 0, 1280, 896)) && ps.fst && ps.ltf &&
+			ps.rta_correction && !m_pipeline_selector.dss.zwe &&
+			ps.blend_a == 0 && ps.blend_b == 2 && ps.blend_c == 1 && ps.blend_d == 1;
+		const bool omit = (screen.mode == DrawScreenMode::Glare && glare) ||
+			(screen.mode == DrawScreenMode::Ordinary && !uses_feedback && key == screen.ordinary_key);
+		if (screen.mode == DrawScreenMode::Trace || omit)
+		{
+			__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
+				"vk_draw_screen key=%06x feedback=%d glare=%d omit=%d indices=%d",
+				key, uses_feedback, glare, omit, count);
+		}
+		// Keep the renderer's state, pass transitions, and barriers. Only omit the raster command.
+		if (omit)
+			return;
+	}
+	const bool feedback = m_gpu_scene_query_pool != VK_NULL_HANDLE && uses_feedback;
 	if (m_gpu_renderpass_timing_requested && m_gpu_scene_query_pool != VK_NULL_HANDLE)
 	{
 		FrameResources& resources = m_frame_resources[m_current_frame];
@@ -5312,11 +5376,7 @@ void GSDeviceVK::Draw(const GSHWDrawConfig& config, int offset, int count)
 			if (!feedback && m_gpu_pass_traffic_requested && sample != GPU_SCENE_SAMPLES)
 			{
 				GpuPassTrafficSample& traffic = resources.gpu_pass_traffic[sample];
-				const u32 key = config.traffic_primitive_class | (ps.tfx << 3) | (ps.pal_fmt << 6) |
-					(ps.ltf << 8) | (ps.point_sampler << 9) | (static_cast<u32>(ps.atst) << 10) |
-					(ps.fog << 13) | (ps.shuffle << 14) | (ps.channel << 15) |
-					(static_cast<u32>(m_pipeline_selector.bs.enable) << 18) |
-					(ps.manual_lod << 19) | (ps.automatic_lod << 20) | (ps.no_color << 21);
+				const u32 key = DrawScreenStateKey(config, ps, m_pipeline_selector.bs);
 				bool recorded = false;
 				for (GpuOrdinaryDrawState& state : traffic.ordinary_states)
 				{

@@ -29,12 +29,25 @@
 #include <cstring>
 #include <limits>
 
+#ifdef __ANDROID__
+#include <android/log.h>
+#endif
+
 using PS_ATST  = GSShader::PS_ATST;
 using PS_AFAIL = GSShader::PS_AFAIL;
 
 #ifdef __ANDROID__
 namespace
 {
+bool ClearCensusEnabled()
+{
+	static const bool enabled = [] {
+		const char* value = std::getenv("GT4_GS_CLEAR_CENSUS");
+		return value && std::strcmp(value, "1") == 0;
+	}();
+	return enabled;
+}
+
 bool CaptureGlareTexture(const std::string& prefix, GSTexture* texture, bool require_nonblack = false)
 {
 	if (!texture || texture->GetFormat() != GSTexture::Format::Color)
@@ -203,6 +216,15 @@ void GSRendererHW::UpdateSettings(const Pcsx2Config::GSOptions& old_config)
 
 void GSRendererHW::VSync(u32 field, bool registers_written, bool idle_frame)
 {
+#ifdef __ANDROID__
+	if (ClearCensusEnabled())
+	{
+		__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
+			"gs_clear_census frame=%llu eligible_pages=%llu",
+			static_cast<unsigned long long>(++m_clear_census_frame),
+			static_cast<unsigned long long>(m_clear_census_pages));
+	}
+#endif
 	m_blend_carry.valid = false;
 
 	if (GSTextureCache::IsHashMemoVerify()) [[unlikely]]
@@ -12476,6 +12498,17 @@ void GSRendererHW::ClearGSLocalMemory(const GSOffset& off, const GSVector4i& r, 
 
 		if (format == GSLocalMemory::PSM_FMT_32)
 		{
+#ifdef __ANDROID__
+			// Count only the initial deferred-clear candidate class. The count bounds the
+			// stores we could save even if none of these pages needed materialization.
+			const u32 first_page = off.bp() / GS_BLOCKS_PER_PAGE;
+			if (ClearCensusEnabled() && !drawing_mask && off.bw() == fbw && pages_wide &&
+				(off.bp() % GS_BLOCKS_PER_PAGE) == 0 && page_aligned_bottom == bottom && bottom > 0 &&
+				first_page + (static_cast<u64>(bottom / pgs.y) - 1) * fbw + pages_wide <= GS_MAX_PAGES)
+			{
+				m_clear_census_pages += static_cast<u64>(bottom / pgs.y) * pages_wide;
+			}
+#endif
 			const GSVector4i vcolor = GSVector4i(vert_color & ~drawing_mask);
 			const u32 iterations_per_page = (pages_wide * pixels_per_page) / 4;
 			const GSVector4i mask = GSVector4i(drawing_mask);
