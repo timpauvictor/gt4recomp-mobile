@@ -292,6 +292,10 @@ To validate a renderer change, use the same 2× graphics dump with the
 candidate off and on in fresh processes. The dump playback setup and
 `compare_gs_parity.py` invocation are in the
 [parity baseline notes](../docs/journal/2026-11-29.md#retroid-gs-dump-playback-baseline).
+For a dump with FIFO reads, pass `--fifo-count N` to require the same
+reply packet indices, sizes and byte hashes in both runs. A matching
+reply can come from restored GS memory, so validate live candidate
+coverage using its own trace before counting a parity pass.
 Require evidence the new code ran before counting a pixel match as
 candidate coverage. Disable dump replay before using the timed replay
 runner, which expects the game's normal title menu. Compare the

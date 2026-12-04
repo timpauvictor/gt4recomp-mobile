@@ -1,3 +1,10 @@
+## Retroid small 2x direct readback (2026-12-04)
+
+The direct path matched 936 reference rows. Its warm Motegi runs
+counted fewer missed display intervals and slower median FIFO waits.
+It remains an opt-in experiment.
+[Correctness and warm bracket](journal/2026-12-04.md#retroid-small-2x-direct-readback-experiment)
+
 ## Retroid FIFO byte parity (2026-12-04)
 
 Two Motegi dump replays matched 34 frame hashes and 14 FIFO replies.

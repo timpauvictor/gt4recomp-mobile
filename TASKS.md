@@ -4293,3 +4293,9 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Branch:** `task/262-retroid-fifo-parity`.
 - **Result:** Matched 14 FIFO reply hashes and 34 frames across two fresh processes. Live Motegi traced 410 one-row 2x color conversions.
 - **Evidence:** [FIFO parity and route probe](docs/journal/2026-12-04.md#retroid-fifo-byte-parity-and-route-probe).
+
+### TASK-263 — Compare small direct Retroid readbacks at 2x (2026-12-04)
+
+- **Branch:** `task/263-retroid-small-2x-readback`.
+- **Result:** Matched 936 live reference rows. Candidate had fewer display gaps but slower median FIFO and download waits. Retained as an opt-in experiment.
+- **Evidence:** [Exactness and warm bracket](docs/journal/2026-12-04.md#retroid-small-2x-direct-readback-experiment).

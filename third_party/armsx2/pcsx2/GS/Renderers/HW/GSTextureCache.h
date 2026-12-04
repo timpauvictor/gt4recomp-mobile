@@ -586,6 +586,9 @@ protected:
 	TempZAddress m_temporary_z_info;
 
 	std::unique_ptr<GSDownloadTexture> m_color_download_texture;
+#ifdef __ANDROID__
+	std::unique_ptr<GSDownloadTexture> m_small_2x_download_texture;
+#endif
 	std::unique_ptr<GSDownloadTexture> m_uint16_download_texture;
 	std::unique_ptr<GSDownloadTexture> m_uint32_download_texture;
 

@@ -8431,6 +8431,53 @@ void GSTextureCache::Read(Target* t, const GSVector4i& r, bool force_synchronous
 #endif
 	g_gs_device->FlushBeforeReadback();
 
+#ifdef __ANDROID__
+	// A one-row 2x PSMCT32 read is cheaper to try as a small direct transfer:
+	// fetch the two source rows and select the nearest sample for each output.
+	// Verify mode keeps the old result and compares identical live inputs.
+	static const std::string_view small_2x_mode = []() -> std::string_view {
+		const char* setting = std::getenv("GT4_VULKAN_SMALL_2X_READBACK");
+		return setting ? setting : "";
+	}();
+	const bool verify_small_2x = small_2x_mode == "verify";
+	constexpr u32 small_2x_max_width = 16;
+	std::array<u32, small_2x_max_width> small_2x_pixels;
+	bool have_small_2x_pixels = false;
+	if ((verify_small_2x || small_2x_mode == "1") &&
+		g_gs_device->GetRenderAPI() == RenderAPI::Vulkan && GSConfig.HWDownloadMode == GSHardwareDownloadMode::Enabled &&
+		t->m_type == RenderTarget && t->m_scale == 2.0f && TEX0.PSM == PSMCT32 && ps_shader == ShaderConvert::COPY &&
+		r.left == 0 && r.top == 0 && r.height() == 1 && static_cast<u32>(r.width()) <= small_2x_max_width &&
+		r.right * 2 <= t->m_texture->GetWidth() && t->m_texture->GetHeight() >= 2)
+	{
+		const GSVector4i source(0, 0, r.right * 2, 2);
+		if (PrepareDownloadTexture(small_2x_max_width * 2, 2, fmt, &m_small_2x_download_texture) &&
+			m_small_2x_download_texture)
+		{
+			GSDownloadTexture& download = *m_small_2x_download_texture;
+			download.CopyFromTexture(source, t->m_texture, source, 0);
+			download.Flush();
+			if (download.Map(source))
+			{
+				const u8* row = download.GetMapPointer() + download.GetMapPitch();
+				for (int x = 0; x < r.width(); x++)
+					std::memcpy(&small_2x_pixels[x], row + (x * 2 + 1) * sizeof(u32), sizeof(u32));
+				download.Unmap();
+				have_small_2x_pixels = true;
+				if (!verify_small_2x)
+				{
+					GSLocalMemory& memory = g_gs_renderer->m_mem;
+					const GSOffset offset = memory.GetOffset(TEX0.TBP0, TEX0.TBW, TEX0.PSM);
+					memory.WritePixel32(reinterpret_cast<u8*>(small_2x_pixels.data()),
+						r.width() * sizeof(u32), offset, r, write_mask);
+					if (GSVulkanWaitTiming::Enabled())
+						__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming", "gs_small_2x_readback width=%d", r.width());
+					return;
+				}
+			}
+		}
+	}
+#endif
+
 	if (direct_read)
 	{
 		dltex->get()->CopyFromTexture(drc, t->m_texture, r, 0, true);
@@ -8463,6 +8510,15 @@ void GSTextureCache::Read(Target* t, const GSVector4i& r, bool force_synchronous
 	if (!dltex->get()->Map(drc))
 		return;
 
+#ifdef __ANDROID__
+	if (have_small_2x_pixels)
+	{
+		const size_t byte_count = static_cast<size_t>(r.width()) * sizeof(u32);
+		const bool matches = std::memcmp(small_2x_pixels.data(), dltex->get()->GetMapPointer(), byte_count) == 0;
+		__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming", "gs_small_2x_verify width=%d matches=%d",
+			r.width(), matches);
+	}
+#endif
 	// Why does WritePixelNN() not take a const pointer?
 	u8* bits = const_cast<u8*>(dltex->get()->GetMapPointer());
 	const u32 pitch = dltex->get()->GetMapPitch();
