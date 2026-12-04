@@ -11,6 +11,7 @@ import sys
 START = re.compile(r"start expected_frames=(\d+)")
 FRAME = re.compile(r"frame=(\d+) packet=(\d+) size=(\d+)x(\d+) sha256=([0-9a-f]{64})")
 END = re.compile(r"end expected_frames=(\d+) observed_frames=(\d+) hashed_frames=(\d+)")
+FIFO = re.compile(r"packet=(\d+) qwords=([1-9]\d*) sha256=([0-9a-f]{64})")
 
 
 @dataclass(frozen=True)
@@ -63,21 +64,52 @@ def compare(baseline, candidate):
                          f"{baseline[first - 1]} vs {candidate[first - 1]}")
 
 
+def parse_fifo(lines, expected_count):
+    replies = {}
+    last_packet = -1
+    for line in lines:
+        _, marker, record = line.strip().partition("GS FIFO parity ")
+        if not marker:
+            continue
+        match = FIFO.fullmatch(record)
+        if match is None:
+            raise ValueError(f"Invalid FIFO parity record: {record}")
+        packet, qwords = map(int, match.groups()[:2])
+        if packet <= last_packet:
+            raise ValueError(f"Unexpected FIFO packet {packet} after {last_packet}")
+        replies[packet] = (qwords, match[3])
+        last_packet = packet
+    if len(replies) != expected_count:
+        raise ValueError(f"Expected {expected_count} FIFO replies, found {len(replies)}")
+    return replies
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", type=Path)
     parser.add_argument("candidate", type=Path)
+    parser.add_argument("--fifo-count", type=int, help="Require and compare this many FIFO replies")
     args = parser.parse_args()
+    if args.fifo_count is not None and args.fifo_count < 0:
+        parser.error("--fifo-count must be nonnegative")
     try:
-        with args.baseline.open(encoding="utf-8") as source:
-            baseline = parse_frames(source)
-        with args.candidate.open(encoding="utf-8") as source:
-            candidate = parse_frames(source)
+        baseline_lines = args.baseline.read_text(encoding="utf-8").splitlines()
+        candidate_lines = args.candidate.read_text(encoding="utf-8").splitlines()
+        baseline = parse_frames(baseline_lines)
+        candidate = parse_frames(candidate_lines)
         compare(baseline, candidate)
+        if args.fifo_count is not None:
+            baseline_fifo = parse_fifo(baseline_lines, args.fifo_count)
+            candidate_fifo = parse_fifo(candidate_lines, args.fifo_count)
+            for packet in sorted(baseline_fifo.keys() | candidate_fifo.keys()):
+                if baseline_fifo.get(packet) != candidate_fifo.get(packet):
+                    raise ValueError(f"FIFO reply differs at packet {packet}")
     except (OSError, ValueError) as error:
         print(f"GS parity check failed: {error}", file=sys.stderr)
         return 1
     print(f"GS parity: all {len(baseline)} frame SHA-256 hashes, packet indices and dimensions match")
+    if args.fifo_count is not None:
+        print(f"GS FIFO parity: all {args.fifo_count} reply sizes, packet indices and SHA-256 hashes match")
     return 0
 
 

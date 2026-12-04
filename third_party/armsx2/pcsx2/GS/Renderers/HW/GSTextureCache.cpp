@@ -9,6 +9,7 @@
 #include "GS/GSPerfMon.h"
 #include "GS/GSUtil.h"
 #include "GS/GSXXH.h"
+#include "GS/Renderers/Vulkan/GSVulkanWaitTiming.h"
 #include "GSExactDirtyMapping.h"
 #include "GSTargetRebase.h"
 
@@ -8415,6 +8416,19 @@ void GSTextureCache::Read(Target* t, const GSVector4i& r, bool force_synchronous
 	if (asynchronous && !asynchronous_dltex)
 		return;
 
+#ifdef __ANDROID__
+	if (GSVulkanWaitTiming::Enabled())
+	{
+		const char* conversion = ps_shader == ShaderConvert::COPY ? "copy" :
+			(ps_shader == ShaderConvert::RTA_DECORRECTION ? "alpha_decorrection" : "other");
+		__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
+			"gs_readback_route conversion=%s scale=%.2f direct=%d async=%d psm=%u "
+			"x=%d y=%d width=%d height=%d source_width=%d source_height=%d time_ns=%" PRIu64,
+			conversion, t->m_scale, direct_read, asynchronous, static_cast<unsigned>(TEX0.PSM),
+			r.left, r.top, r.width(), r.height(), t->m_texture->GetWidth(), t->m_texture->GetHeight(),
+			GSVulkanWaitTiming::MonotonicNanoseconds());
+	}
+#endif
 	g_gs_device->FlushBeforeReadback();
 
 	if (direct_read)

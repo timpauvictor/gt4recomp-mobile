@@ -4287,3 +4287,9 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Branch:** `task/261-retroid-flare-packets`.
 - **Result:** Captured 34 Motegi West frames with 14 matching FIFO reads and pinned the retail EE table/REF association.
 - **Evidence:** [Graphics capture and limits](docs/journal/2026-12-04.md#retroid-motegi-flare-graphics-packets).
+
+### TASK-262 — Verify Retroid FIFO reply bytes and conversion route (2026-12-04)
+
+- **Branch:** `task/262-retroid-fifo-parity`.
+- **Result:** Matched 14 FIFO reply hashes and 34 frames across two fresh processes. Live Motegi traced 410 one-row 2x color conversions.
+- **Evidence:** [FIFO parity and route probe](docs/journal/2026-12-04.md#retroid-fifo-byte-parity-and-route-probe).

@@ -1,3 +1,9 @@
+## Retroid FIFO byte parity (2026-12-04)
+
+Two Motegi dump replays matched 34 frame hashes and 14 FIFO replies.
+Live Motegi used 410 one-row 2x color conversions in 23 seconds.
+[Parity and route coverage](journal/2026-12-04.md#retroid-fifo-byte-parity-and-route-probe)
+
 ## Retroid Motegi flare graphics fixture (2026-12-04)
 
 A 2x 34-frame capture contains 14 matching FIFO reads and the

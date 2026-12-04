@@ -4,7 +4,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "android/tools"))
 
-from compare_gs_parity import compare, parse_frames
+from compare_gs_parity import compare, parse_fifo, parse_frames
 
 
 class GSParityTest(unittest.TestCase):
@@ -45,6 +45,20 @@ class GSParityTest(unittest.TestCase):
         lines[3] = self.lines[3].replace("packet=123", "packet=100")
         with self.assertRaisesRegex(ValueError, "Invalid dimensions or packet order"):
             parse_frames(lines)
+
+    def test_requires_complete_ordered_fifo_replies(self):
+        first = f"[gt4gs] GS FIFO parity packet=103 qwords=128 sha256={'a' * 64}"
+        second = f"[gt4gs] GS FIFO parity packet=122 qwords=128 sha256={'b' * 64}"
+        self.assertEqual(parse_fifo([first, *self.lines, second], 2), {
+            103: (128, "a" * 64),
+            122: (128, "b" * 64),
+        })
+        with self.assertRaisesRegex(ValueError, "Expected 2 FIFO replies, found 1"):
+            parse_fifo([first], 2)
+        with self.assertRaisesRegex(ValueError, "Unexpected FIFO packet"):
+            parse_fifo([second, first], 2)
+        with self.assertRaisesRegex(ValueError, "Invalid FIFO parity record"):
+            parse_fifo([first.replace("qwords=128", "qwords=0")], 1)
 
 
 if __name__ == "__main__":

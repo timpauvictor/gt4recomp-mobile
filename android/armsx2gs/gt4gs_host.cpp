@@ -300,6 +300,11 @@ bool CreateSessionFolders() {
   return true;
 }
 
+void HashParityReadFifo(u32 packet, const u8 *data, u32 qwords) {
+  const std::string hash = SHA256Digest::HashHex(data, static_cast<size_t>(qwords) * 16);
+  LogLine("GS FIFO parity packet=%u qwords=%u sha256=%s", packet, qwords, hash.c_str());
+}
+
 void HashParityFrame(u32 packet, bool is_vsync) {
   if (!is_vsync) return;
   if (s_stopping.load()) {
@@ -424,6 +429,7 @@ void CpuThreadMain() {
         s_parity_hashes = 0;
         GSDumpReplayer::SetLoopCount(1);
         GSDumpReplayer::SetPacketHook(HashParityFrame);
+        GSDumpReplayer::SetReadFifoHook(HashParityReadFifo);
         LogLine("GS parity start expected_frames=%u", expected_parity_frames);
       }
       ok = true;
@@ -441,6 +447,7 @@ void CpuThreadMain() {
       }
       if (parity) {
         GSDumpReplayer::SetPacketHook(nullptr);
+        GSDumpReplayer::SetReadFifoHook(nullptr);
         LogLine("GS parity end expected_frames=%u observed_frames=%u hashed_frames=%u",
                 expected_parity_frames, s_parity_frame, s_parity_hashes);
       }

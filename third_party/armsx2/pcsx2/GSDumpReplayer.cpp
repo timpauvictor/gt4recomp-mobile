@@ -49,6 +49,7 @@ static u64 s_frame_ticks = 0;
 static u64 s_next_frame_time = 0;
 static bool s_is_dump_runner = false;
 static GSDumpReplayer::PacketHook s_packet_hook = nullptr;
+static GSDumpReplayer::ReadFifoHook s_read_fifo_hook = nullptr;
 static GSDumpReplayer::InitialStateHook s_initial_state_hook = nullptr;
 
 R5900cpu GSDumpReplayerCpu = {
@@ -231,6 +232,11 @@ void GSDumpReplayer::SetPacketHook(PacketHook hook)
 	s_packet_hook = hook;
 }
 
+void GSDumpReplayer::SetReadFifoHook(ReadFifoHook hook)
+{
+	s_read_fifo_hook = hook;
+}
+
 void GSDumpReplayer::SetInitialStateHook(InitialStateHook hook)
 {
 	s_initial_state_hook = hook;
@@ -395,6 +401,8 @@ void GSDumpReplayerCpuStep()
 			// Allocate an extra quadword, some transfers write too much (e.g. Lego Racers 2 with Z24 downloads).
 			std::unique_ptr<u8[]> arr(new u8[(size + 1) * 16]);
 			MTGS::InitAndReadFIFO(arr.get(), size);
+			if (s_read_fifo_hook)
+				s_read_fifo_hook(this_packet, arr.get(), size);
 		}
 		break;
 

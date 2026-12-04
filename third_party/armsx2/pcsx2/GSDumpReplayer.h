@@ -38,6 +38,8 @@ namespace GSDumpReplayer
 	/// is what lets a hardware capture and a local run name the same rung.
 	using PacketHook = void (*)(u32 packet_index, bool is_vsync);
 	void SetPacketHook(PacketHook hook);
+	using ReadFifoHook = void (*)(u32 packet_index, const u8* data, u32 qwords);
+	void SetReadFifoHook(ReadFifoHook hook);
 
 	/// Called once, after the dump's freeze has been applied and before the first
 	/// packet runs. That instant is the local twin of the console replayer's
