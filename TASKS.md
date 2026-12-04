@@ -4305,3 +4305,16 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Branch:** `task/264-retroid-fifo-queue-analysis`.
 - **Result:** Logged live FIFO reply digests and transfer setup. Motegi confirmed that a repeated descriptor can return different bytes even without a Vulkan download.
 - **Evidence:** [Live FIFO identity and setup lead time](docs/journal/2026-12-04.md#retroid-live-fifo-identity-and-setup-lead-time).
+
+### TASK-265 — Try a Retroid hybrid shader on a controlled pipeline miss (2026-12-04)
+
+- **Branch:** `task/265-retroid-hybrid-tfx`.
+- **Acceptance:** Compare pixel output and 2x frame delivery on an exercised fallback. Confirm the exact specialization runs off the GS thread.
+- **Progress:** Recovered the exact Infineon GLSL and reproduced background compilation on device. Fixed-input parity and the timing bracket are pending.
+- **Evidence:** [Retroid hybrid TFX experiment](docs/journal/2026-12-04.md#infineon-hybrid-shader).
+
+### TASK-266 — Try fusing the Retroid Motegi glare pair in compute (2026-12-04)
+
+- **Acceptance:** Compare captured intermediate and final pixels, and charge all GPU work and required image transfers on Mali-G77 before a live trial.
+- **Progress:** Captured the real 2x draw pair and verified an isolated compute fixture against its synthetic model on Mali-G77. A capture with a black glare source matched the modeled outputs on the host.
+- **Evidence:** [Motegi glare draw pair](docs/journal/2026-12-04.md#motegi-glare-draw-pair).

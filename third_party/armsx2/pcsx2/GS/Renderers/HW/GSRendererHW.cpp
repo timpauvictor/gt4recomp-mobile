@@ -21,6 +21,7 @@
 #include "GS/GSUtil.h"
 #include "Host.h"
 #include "common/Console.h"
+#include "common/FileSystem.h"
 #include "common/BitUtils.h"
 #include "common/StringUtil.h"
 #include <bit>
@@ -30,6 +31,76 @@
 
 using PS_ATST  = GSShader::PS_ATST;
 using PS_AFAIL = GSShader::PS_AFAIL;
+
+#ifdef __ANDROID__
+namespace
+{
+bool CaptureGlareTexture(const std::string& prefix, GSTexture* texture, bool require_nonblack = false)
+{
+	if (!texture || texture->GetFormat() != GSTexture::Format::Color)
+		return false;
+
+	const GSVector4i rect = texture->GetRect();
+	const auto width = static_cast<u32>(rect.width());
+	const auto height = static_cast<u32>(rect.height());
+	if (width == 0 || height == 0 || width > 4096 || height > 4096)
+		return false;
+
+	auto download = g_gs_device->CreateDownloadTexture(width, height, GSTexture::Format::Color);
+	if (!download)
+		return false;
+	std::vector<u8> pixels(static_cast<size_t>(width) * height * 4);
+	download->CopyFromTexture(rect, texture, rect, 0);
+	if (!download->ReadTexels(rect, pixels.data(), width * 4))
+		return false;
+
+	if (require_nonblack)
+	{
+		bool nonblack = false;
+		for (size_t i = 0; i < pixels.size(); i += 4)
+			nonblack |= (pixels[i] | pixels[i + 1] | pixels[i + 2]) != 0;
+		if (!nonblack)
+			return false;
+	}
+
+	const std::string name = fmt::format("{}-{}x{}.rgba", prefix, width, height);
+	return FileSystem::WriteBinaryFile(name.c_str(), pixels.data(), pixels.size());
+}
+
+GSTexture* CreateGlareTestPattern()
+{
+	constexpr int width = 128;
+	constexpr int height = 128;
+	std::vector<u8> pixels(width * height * 4);
+	for (int y = 0; y < height; ++y)
+	{
+		for (int x = 0; x < width; ++x)
+		{
+			u8* pixel = &pixels[(y * width + x) * 4];
+			pixel[0] = static_cast<u8>(x * 9 + y * 3);
+			pixel[1] = static_cast<u8>(x * 2 + y * 11);
+			pixel[2] = static_cast<u8>(x * 5 + y * 7);
+			pixel[3] = static_cast<u8>(x * 3 + y * 2);
+		}
+	}
+
+	GSTexture* texture = g_gs_device->CreateTexture(width, height, 1, GSTexture::Format::Color);
+	if (texture && !texture->Update(texture->GetRect(), pixels.data(), width * 4))
+	{
+		g_gs_device->Recycle(texture);
+		return nullptr;
+	}
+	return texture;
+}
+
+void CaptureGlareDrawConfig(const std::string& prefix, const GSHWDrawConfig& config)
+{
+	GSHWDrawConfig::DumpConfig(prefix + ".txt", config);
+	FileSystem::WriteBinaryFile((prefix + ".vertices").c_str(), config.verts, config.nverts * sizeof(GSVertex));
+	FileSystem::WriteBinaryFile((prefix + ".indices").c_str(), config.indices, config.nindices * sizeof(u16));
+}
+} // namespace
+#endif
 
 GSRendererHW::GSRendererHW()
 	: GSRenderer()
@@ -11482,7 +11553,67 @@ __ri void GSRendererHW::DrawPrims(GSTextureCache::Target* rt, GSTextureCache::Ta
 	if (!m_channel_shuffle_width)
 	{
 		m_draw_color_dispatch_accepted = rt && m_conf.rt == rt->m_texture && m_conf.colormask.wrgba != 0;
+#ifdef __ANDROID__
+		// One opt-in capture of the observed 2x Motegi glare pair. Downloads deliberately
+		// perturb execution and are only for correctness, never for a timing comparison.
+		static const char* const capture = std::getenv("GT4_GS_GLARE_CAPTURE_PREFIX");
+		static bool captured = false;
+		static GSTexture* pending = nullptr;
+		bool first = false;
+		bool second = false;
+		GSTexture* original_glare_source = nullptr;
+		GSTexture* pattern = nullptr;
+		if (capture && *capture && !captured)
+		{
+			const bool common = m_conf.rt && GSConfig.UpscaleMultiplier == 2.0f &&
+				m_cached_ctx.FRAME.U64 == 0x000a00d2 && m_cached_ctx.TEST.U64 == 0x3820c &&
+				m_cached_ctx.ZBUF.ZMSK && m_context->SCISSOR.U64 == 0x01bf0000027f0000;
+			first = common && m_conf.tex && m_cached_ctx.TEX0.TBP0 == 15968 &&
+				m_context->ALPHA.U64 == 0x58 && PRIM->TME && PRIM->FST;
+			second = common && m_conf.rt == pending && !PRIM->TME &&
+				m_context->ALPHA.U64 == 0x7f000000a9;
+			pending = nullptr;
+			if (first)
+			{
+				static const bool inject_pattern = std::getenv("GT4_GS_GLARE_TEST_PATTERN") != nullptr;
+				if (inject_pattern && m_conf.tex->GetWidth() == 128 && m_conf.tex->GetHeight() == 128)
+				{
+					pattern = CreateGlareTestPattern();
+					if (pattern)
+					{
+						original_glare_source = m_conf.tex;
+						m_conf.tex = pattern;
+					}
+					else
+					{
+						Console.Error("GT4 glare test pattern allocation failed");
+					}
+				}
+				CaptureGlareDrawConfig(std::string(capture) + "-first", m_conf);
+				static const bool nonblack = std::getenv("GT4_GS_GLARE_CAPTURE_NONBLACK") != nullptr;
+				first = CaptureGlareTexture(std::string(capture) + "-source", m_conf.tex, nonblack) &&
+					CaptureGlareTexture(std::string(capture) + "-before", m_conf.rt);
+			}
+			if (second)
+				CaptureGlareDrawConfig(std::string(capture) + "-second", m_conf);
+		}
+#endif
 		g_gs_device->RenderHW(m_conf);
+#ifdef __ANDROID__
+		if (first && CaptureGlareTexture(std::string(capture) + "-intermediate", m_conf.rt))
+			pending = m_conf.rt;
+		if (pattern)
+		{
+			g_gs_device->FlushDeferredDraws();
+			g_gs_device->Recycle(pattern);
+			m_conf.tex = original_glare_source;
+		}
+		if (second)
+		{
+			captured = CaptureGlareTexture(std::string(capture) + "-after", m_conf.rt);
+			Console.WriteLn("GT4 glare pair capture %s", captured ? "complete" : "failed");
+		}
+#endif
 	}
 	else
 		m_last_rt = rt;

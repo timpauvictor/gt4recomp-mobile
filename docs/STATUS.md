@@ -1,3 +1,12 @@
+## Retroid hybrid shader and glare compute trials (2026-12-04)
+
+The Infineon fallback rendered while the exact shader compiled on a
+worker. Its first comparison was interrupted by ADB and timing
+verification continues. The Motegi glare pair was captured at 2x, and
+the isolated fused compute shader matched the synthetic reference on
+the Mali-G77. Production pass behavior and transfer cost are under test.
+[Experiment evidence](journal/2026-12-04.md#retroid-hybrid-tfx-and-glare-compute-experiments)
+
 ## Retroid GT4-dev play build refresh (2026-12-04)
 
 A fresh ARM64 renderer build is installed as Gran Turismo 4-dev.

@@ -14,6 +14,7 @@
 
 #include "common/HashCombine.h"
 #include "common/ReadbackSpinManager.h"
+#include "common/Threading.h"
 
 #ifdef __ANDROID__
 #include "GS/GSRemotePlay.h"
@@ -777,6 +778,15 @@ private:
 		m_tfx_fragment_shaders;
 	/// GS thread only. A precompiled pipeline moves in here when it is first drawn with.
 	std::unordered_map<PipelineSelector, VkPipeline, PipelineSelectorHash> m_tfx_pipelines;
+	VkPipeline m_hybrid_tfx_pipeline = VK_NULL_HANDLE;
+	PipelineSelector m_hybrid_tfx_job_key;
+	Threading::Thread m_hybrid_tfx_worker;
+	VkPipeline m_hybrid_tfx_result = VK_NULL_HANDLE;
+	std::atomic<bool> m_hybrid_tfx_ready{false};
+	bool m_try_hybrid_tfx = false;
+	bool m_verify_hybrid_tfx = false;
+	u8 m_hybrid_verify_seen = 0;
+	bool m_force_tfx_miss = false;
 
 	// Pipeline precompile. Each game's TFX pipeline keys are recorded in a pack in the game's cache
 	// directory as they are first created; when that game starts again, worker threads build the
@@ -895,8 +905,12 @@ private:
 
 	VkShaderModule GetTFXVertexShader(GSHWDrawConfig::VSSelector sel);
 	VkShaderModule GetTFXFragmentShader(const GSHWDrawConfig::PSSelector& sel);
-	VkPipeline CreateTFXPipeline(const PipelineSelector& p);
-	VkPipeline GetTFXPipeline(const PipelineSelector& p);
+	VkPipeline CreateTFXPipeline(const PipelineSelector& p, bool hybrid_alpha = false);
+	VkPipeline GetTFXPipeline(const PipelineSelector& p, bool* using_hybrid);
+	static PipelineSelector GetHybridTFXFamily();
+	static bool IsHybridTFXFamily(PipelineSelector p);
+	VkShaderModule BuildTFXFragmentShader(const GSHWDrawConfig::PSSelector& sel, bool hybrid_alpha);
+	void FinishHybridTFX(bool wait);
 
 	VkShaderModule GetUtilityVertexShader(const std::string& source, const char* replace_main);
 	VkShaderModule GetUtilityFragmentShader(const std::string& source, const char* replace_main);

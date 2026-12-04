@@ -765,10 +765,23 @@ std::optional<VKShaderCache::SPIRVCodeVector> VKShaderCache::GetShaderSPV(u32 ty
 		device = m_device_spirv;
 	}
 
+	bool force_miss = false;
+#ifdef __ANDROID__
+	static const bool controlled_miss = [] {
+		const char* value = std::getenv("GT4_VULKAN_TFX_CONTROLLED_MISS");
+		return value && std::string_view(value) == "1";
+	}();
+	if (controlled_miss && type == 1 && length == 64880)
+	{
+		const std::string source_hash = digest.ToHex();
+		force_miss = source_hash == "034c686aedabc6212fff2b4a899e0a3e" ||
+			source_hash == "539de9c492a8fa4cf6c6b0b42d023c3d";
+	}
+#endif
 	std::vector<u8> data;
 	for (const GSCacheFile::Pack* pack : {game.get(), device.get()})
 	{
-		if (!pack || !pack->Get(SPIRV_TYPE, key, sizeof(key), &data))
+		if (force_miss || !pack || !pack->Get(SPIRV_TYPE, key, sizeof(key), &data))
 			continue;
 		// The checksum already passed; a SPIR-V module is whole words starting with the magic number.
 		static constexpr u32 SPIRV_MAGIC = 0x07230203;

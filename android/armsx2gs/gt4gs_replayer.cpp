@@ -292,9 +292,16 @@ void PollParityDumpRequest() {
 
   s_parity_dump_request.clear();
   const u64 trigger_frame = s_frame;
-  MTGS::RunOnGSThread([trigger_frame]() {
+  u32 frames = kParityDumpFrames;
+  if (const char* value = std::getenv("GT4_GS_PARITY_DUMP_FRAMES"); value && *value) {
+    char* end = nullptr;
+    const unsigned long requested = std::strtoul(value, &end, 10);
+    if (*end == '\0' && requested >= 1 && requested <= 240)
+      frames = static_cast<u32>(requested);
+  }
+  MTGS::RunOnGSThread([trigger_frame, frames]() {
     const std::string base = GSGetBaseSnapshotFilename();
-    if (GSIsDumpRecording() || !GSQueueSnapshot(base + ".png", kParityDumpFrames)) {
+    if (GSIsDumpRecording() || !GSQueueSnapshot(base + ".png", frames)) {
       Console.Warning("(gt4gs) parity dump request refused at stream VSync %llu",
                       static_cast<unsigned long long>(trigger_frame));
       return;

@@ -242,6 +242,16 @@ local-to-host transfer setup. The analyzer groups these under
 logged one. Use the digest for correctness experiments and turn it off
 for display timing comparisons.
 
+The Android hybrid TFX experiment covers the two Infineon alpha
+encoding selectors. `GT4_VULKAN_HYBRID_TFX=1` prebuilds the fallback
+and uses a worker for specialization. With wait logging enabled,
+`GT4_VULKAN_TFX_CONTROLLED_MISS=1` bypasses the SPIR-V pack for the two
+original fragment hashes. `GT4_VULKAN_HYBRID_TFX_VERIFY=1` keeps the
+fallback bound for that family during fixed-input parity playback.
+Require a `vk_tfx_hybrid verify` event from the candidate before
+crediting the parity result. The original shader sources and pack
+identity remain valid for other draws.
+
 For a readback-kick A/B, set `GT4_VULKAN_READBACK_KICK_PASSES` to a
 positive pass count. The default is eight. The largest unsigned 32-bit
 value effectively suppresses the proactive kick while keeping required
