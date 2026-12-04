@@ -70,6 +70,19 @@ when separating setup time from racing time. The runner writes each marker
 to disk immediately. `game.log` includes the Vulkan wait and shader tags
 when the installed renderer emits them.
 
+Compare fixed windows using the game race-camera marker and each run's PID.
+
+```sh
+python3 android/tools/analyze_bspec_windows.py "$baseline_run" "$candidate_run" \
+  --window 0 10 --window 10 35
+```
+
+The JSON reports actual coverage, long presentation gaps, and overlapping
+Vulkan downloads and shader misses when the trace has those records.
+Use `--log` with one run for an external GPU/logcat capture. An overlap
+shows timing proximity. For direct submit-to-present attribution use
+`analyze_vulkan_display_timing.py`.
+
 ## Toolchain (exact versions)
 
 | Piece | Version | Where |

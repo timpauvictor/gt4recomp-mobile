@@ -4182,3 +4182,10 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Acceptance:** Capture an optional timed window from the confirmed B-Spec broadcast, persist each monotonic marker, and keep default full-race behavior.
 - **Result:** The Retroid Infineon 70 s smoke completed with both visible checkpoint images, all four ordered markers, a PID-scoped Vulkan log and 4,375 presentation timestamps.
 - **Research summary:** [Timed B-Spec window](docs/journal/2026-12-04.md#timed-b-spec-window).
+
+### TASK-246 — Compare fixed Retroid B-Spec windows (2026-12-04)
+
+- **Branch:** `task/246-retroid-bspec-window-analysis`, stacked on TASK-241.
+- **Acceptance:** Summarize repeatable racing windows from saved B-Spec runs without uploading raw logs, with PID-scoped Vulkan events and explicit coverage.
+- **Result:** Reproduced the 83.303 ms rolling gap and the 149.953 ms driving gap from saved Infineon evidence, with the corresponding FIFO request and shader digests.
+- **Research summary:** [B-Spec window comparison](docs/journal/2026-12-04.md#b-spec-window-comparison).

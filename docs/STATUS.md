@@ -48,6 +48,7 @@ Retroid by name or index. It verifies the selected course and Mustang,
 starts B-Spec Director's Mode, and records the visible race start and
 Results alongside SurfaceFlinger presentation timing. A timed capture can
 end after a fixed race window and saves the monotonic markers as it runs.
+The offline analyzer compares the same race windows across captures.
 [Runner usage](../android/README.md#retroid-b-spec-world-circuits)
 
 ## Writable Retroid shader cache seed (2026-12-04)
