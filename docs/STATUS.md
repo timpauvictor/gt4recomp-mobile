@@ -2,10 +2,11 @@
 
 Two warm Motegi pairs had 15 and 21 gaps above 20 ms with normal
 flares, compared with one and zero under the no-wait probe. The
-probe also hides the effect. The draw-screening APK replays the
-fixed Motegi control, and the census counted 3,108 eligible page
-clears over 34 frames. Exact omission checks and clear-page
-lifetimes are pending.
+probe also hides the effect. Both broad draw omissions changed
+frames and failed FIFO parity on the held-out Motegi capture.
+Lifetime traces matched the original output, but an unclassified
+block-pointer access censored nearly all eligible clear pages.
+The next probe distinguishes palette reads from texture writes.
 [Experiment checkpoint and results](journal/2026-12-04.md#implementation-checkpoint)
 
 ## Retroid hybrid shader and glare compute trials (2026-12-04)

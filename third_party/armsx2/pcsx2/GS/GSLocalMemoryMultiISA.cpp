@@ -213,14 +213,14 @@ void GSLocalMemoryFunctions::WriteImageColumn(GSLocalMemory& mem, int l, int r, 
 		{
 			switch (psm)
 			{
-				case PSMCT32: GSBlock::WriteColumn32<alignment, 0xffffffff>(y, mem.BlockPtr32(x, y, bp, bw), &src[x * 4], srcpitch); break;
-				case PSMCT16: GSBlock::WriteColumn16<alignment>(y, mem.BlockPtr16(x, y, bp, bw), &src[x * 2], srcpitch); break;
-				case PSMCT16S: GSBlock::WriteColumn16<alignment>(y, mem.BlockPtr16S(x, y, bp, bw), &src[x * 2], srcpitch); break;
-				case PSMT8: GSBlock::WriteColumn8<alignment>(y, mem.BlockPtr8(x, y, bp, bw), &src[x], srcpitch); break;
-				case PSMT4: GSBlock::WriteColumn4<alignment>(y, mem.BlockPtr4(x, y, bp, bw), &src[x >> 1], srcpitch); break;
-				case PSMZ32: GSBlock::WriteColumn32<alignment, 0xffffffff>(y, mem.BlockPtr32Z(x, y, bp, bw), &src[x * 4], srcpitch); break;
-				case PSMZ16: GSBlock::WriteColumn16<alignment>(y, mem.BlockPtr16Z(x, y, bp, bw), &src[x * 2], srcpitch); break;
-				case PSMZ16S: GSBlock::WriteColumn16<alignment>(y, mem.BlockPtr16SZ(x, y, bp, bw), &src[x * 2], srcpitch); break;
+				case PSMCT32: GSBlock::WriteColumn32<alignment, 0xffffffff>(y, mem.WriteBlockPtr(mem.BlockNumber32(x, y, bp, bw)), &src[x * 4], srcpitch); break;
+				case PSMCT16: GSBlock::WriteColumn16<alignment>(y, mem.WriteBlockPtr(mem.BlockNumber16(x, y, bp, bw)), &src[x * 2], srcpitch); break;
+				case PSMCT16S: GSBlock::WriteColumn16<alignment>(y, mem.WriteBlockPtr(mem.BlockNumber16S(x, y, bp, bw)), &src[x * 2], srcpitch); break;
+				case PSMT8: GSBlock::WriteColumn8<alignment>(y, mem.WriteBlockPtr(mem.BlockNumber8(x, y, bp, bw)), &src[x], srcpitch); break;
+				case PSMT4: GSBlock::WriteColumn4<alignment>(y, mem.WriteBlockPtr(mem.BlockNumber4(x, y, bp, bw)), &src[x >> 1], srcpitch); break;
+				case PSMZ32: GSBlock::WriteColumn32<alignment, 0xffffffff>(y, mem.WriteBlockPtr(mem.BlockNumber32Z(x, y, bp, bw)), &src[x * 4], srcpitch); break;
+				case PSMZ16: GSBlock::WriteColumn16<alignment>(y, mem.WriteBlockPtr(mem.BlockNumber16Z(x, y, bp, bw)), &src[x * 2], srcpitch); break;
+				case PSMZ16S: GSBlock::WriteColumn16<alignment>(y, mem.WriteBlockPtr(mem.BlockNumber16SZ(x, y, bp, bw)), &src[x * 2], srcpitch); break;
 				// TODO
 				default: ASSUME(0);
 			}
@@ -240,14 +240,14 @@ void GSLocalMemoryFunctions::WriteImageBlock(GSLocalMemory& mem, int l, int r, i
 		{
 			switch (psm)
 			{
-				case PSMCT32: GSBlock::WriteBlock32<alignment, 0xffffffff>(mem.BlockPtr32(x, y, bp, bw), &src[x * 4], srcpitch); break;
-				case PSMCT16: GSBlock::WriteBlock16<alignment>(mem.BlockPtr16(x, y, bp, bw), &src[x * 2], srcpitch); break;
-				case PSMCT16S: GSBlock::WriteBlock16<alignment>(mem.BlockPtr16S(x, y, bp, bw), &src[x * 2], srcpitch); break;
-				case PSMT8: GSBlock::WriteBlock8<alignment>(mem.BlockPtr8(x, y, bp, bw), &src[x], srcpitch); break;
-				case PSMT4: GSBlock::WriteBlock4<alignment>(mem.BlockPtr4(x, y, bp, bw), &src[x >> 1], srcpitch); break;
-				case PSMZ32: GSBlock::WriteBlock32<alignment, 0xffffffff>(mem.BlockPtr32Z(x, y, bp, bw), &src[x * 4], srcpitch); break;
-				case PSMZ16: GSBlock::WriteBlock16<alignment>(mem.BlockPtr16Z(x, y, bp, bw), &src[x * 2], srcpitch); break;
-				case PSMZ16S: GSBlock::WriteBlock16<alignment>(mem.BlockPtr16SZ(x, y, bp, bw), &src[x * 2], srcpitch); break;
+				case PSMCT32: GSBlock::WriteBlock32<alignment, 0xffffffff>(mem.WriteBlockPtr(mem.BlockNumber32(x, y, bp, bw)), &src[x * 4], srcpitch); break;
+				case PSMCT16: GSBlock::WriteBlock16<alignment>(mem.WriteBlockPtr(mem.BlockNumber16(x, y, bp, bw)), &src[x * 2], srcpitch); break;
+				case PSMCT16S: GSBlock::WriteBlock16<alignment>(mem.WriteBlockPtr(mem.BlockNumber16S(x, y, bp, bw)), &src[x * 2], srcpitch); break;
+				case PSMT8: GSBlock::WriteBlock8<alignment>(mem.WriteBlockPtr(mem.BlockNumber8(x, y, bp, bw)), &src[x], srcpitch); break;
+				case PSMT4: GSBlock::WriteBlock4<alignment>(mem.WriteBlockPtr(mem.BlockNumber4(x, y, bp, bw)), &src[x >> 1], srcpitch); break;
+				case PSMZ32: GSBlock::WriteBlock32<alignment, 0xffffffff>(mem.WriteBlockPtr(mem.BlockNumber32Z(x, y, bp, bw)), &src[x * 4], srcpitch); break;
+				case PSMZ16: GSBlock::WriteBlock16<alignment>(mem.WriteBlockPtr(mem.BlockNumber16Z(x, y, bp, bw)), &src[x * 2], srcpitch); break;
+				case PSMZ16S: GSBlock::WriteBlock16<alignment>(mem.WriteBlockPtr(mem.BlockNumber16SZ(x, y, bp, bw)), &src[x * 2], srcpitch); break;
 				// TODO
 				default: ASSUME(0);
 			}
@@ -306,14 +306,14 @@ void GSLocalMemoryFunctions::WriteImageTopBottom(GSLocalMemory& mem, int l, int 
 
 			switch (psm)
 			{
-				case PSMCT32: dst = mem.BlockPtr32(x, y, bp, bw); break;
-				case PSMCT16: dst = mem.BlockPtr16(x, y, bp, bw); break;
-				case PSMCT16S: dst = mem.BlockPtr16S(x, y, bp, bw); break;
-				case PSMT8: dst = mem.BlockPtr8(x, y, bp, bw); break;
-				case PSMT4: dst = mem.BlockPtr4(x, y, bp, bw); break;
-				case PSMZ32: dst = mem.BlockPtr32Z(x, y, bp, bw); break;
-				case PSMZ16: dst = mem.BlockPtr16Z(x, y, bp, bw); break;
-				case PSMZ16S: dst = mem.BlockPtr16SZ(x, y, bp, bw); break;
+				case PSMCT32: dst = mem.WriteBlockPtr(mem.BlockNumber32(x, y, bp, bw)); break;
+				case PSMCT16: dst = mem.WriteBlockPtr(mem.BlockNumber16(x, y, bp, bw)); break;
+				case PSMCT16S: dst = mem.WriteBlockPtr(mem.BlockNumber16S(x, y, bp, bw)); break;
+				case PSMT8: dst = mem.WriteBlockPtr(mem.BlockNumber8(x, y, bp, bw)); break;
+				case PSMT4: dst = mem.WriteBlockPtr(mem.BlockNumber4(x, y, bp, bw)); break;
+				case PSMZ32: dst = mem.WriteBlockPtr(mem.BlockNumber32Z(x, y, bp, bw)); break;
+				case PSMZ16: dst = mem.WriteBlockPtr(mem.BlockNumber16Z(x, y, bp, bw)); break;
+				case PSMZ16S: dst = mem.WriteBlockPtr(mem.BlockNumber16SZ(x, y, bp, bw)); break;
 				// TODO
 				default: ASSUME(0);
 			}
@@ -399,14 +399,14 @@ void GSLocalMemoryFunctions::WriteImageTopBottom(GSLocalMemory& mem, int l, int 
 
 			switch (psm)
 			{
-			case PSMCT32: dst = mem.BlockPtr32(x, y, bp, bw); break;
-			case PSMCT16: dst = mem.BlockPtr16(x, y, bp, bw); break;
-			case PSMCT16S: dst = mem.BlockPtr16S(x, y, bp, bw); break;
-			case PSMT8: dst = mem.BlockPtr8(x, y, bp, bw); break;
-			case PSMT4: dst = mem.BlockPtr4(x, y, bp, bw); break;
-			case PSMZ32: dst = mem.BlockPtr32Z(x, y, bp, bw); break;
-			case PSMZ16: dst = mem.BlockPtr16Z(x, y, bp, bw); break;
-			case PSMZ16S: dst = mem.BlockPtr16SZ(x, y, bp, bw); break;
+			case PSMCT32: dst = mem.WriteBlockPtr(mem.BlockNumber32(x, y, bp, bw)); break;
+			case PSMCT16: dst = mem.WriteBlockPtr(mem.BlockNumber16(x, y, bp, bw)); break;
+			case PSMCT16S: dst = mem.WriteBlockPtr(mem.BlockNumber16S(x, y, bp, bw)); break;
+			case PSMT8: dst = mem.WriteBlockPtr(mem.BlockNumber8(x, y, bp, bw)); break;
+			case PSMT4: dst = mem.WriteBlockPtr(mem.BlockNumber4(x, y, bp, bw)); break;
+			case PSMZ32: dst = mem.WriteBlockPtr(mem.BlockNumber32Z(x, y, bp, bw)); break;
+			case PSMZ16: dst = mem.WriteBlockPtr(mem.BlockNumber16Z(x, y, bp, bw)); break;
+			case PSMZ16S: dst = mem.WriteBlockPtr(mem.BlockNumber16SZ(x, y, bp, bw)); break;
 			// TODO
 			default: ASSUME(0);
 			}
@@ -610,7 +610,7 @@ void GSLocalMemoryFunctions::WriteImage24(GSLocalMemory& mem, int& tx, int& ty, 
 		{
 			for (int x = tx; x < tw; x += 8)
 			{
-				GSBlock::UnpackAndWriteBlock24(src + (x - tx) * 3, srcpitch, mem.BlockPtr32(x, y, bp, bw));
+				GSBlock::UnpackAndWriteBlock24(src + (x - tx) * 3, srcpitch, mem.WriteBlockPtr(mem.BlockNumber32(x, y, bp, bw)));
 			}
 		}
 
@@ -645,7 +645,7 @@ void GSLocalMemoryFunctions::WriteImage8H(GSLocalMemory& mem, int& tx, int& ty, 
 		{
 			for (int x = tx; x < tw; x += 8)
 			{
-				GSBlock::UnpackAndWriteBlock8H(src + (x - tx), srcpitch, mem.BlockPtr32(x, y, bp, bw));
+				GSBlock::UnpackAndWriteBlock8H(src + (x - tx), srcpitch, mem.WriteBlockPtr(mem.BlockNumber32(x, y, bp, bw)));
 			}
 		}
 
@@ -688,7 +688,7 @@ void GSLocalMemoryFunctions::WriteImage4HL(GSLocalMemory& mem, int& tx, int& ty,
 		{
 			for (int x = tx; x < tw; x += 8)
 			{
-				GSBlock::UnpackAndWriteBlock4HL(src + (x - tx) / 2, srcpitch, mem.BlockPtr32(x, y, bp, bw));
+				GSBlock::UnpackAndWriteBlock4HL(src + (x - tx) / 2, srcpitch, mem.WriteBlockPtr(mem.BlockNumber32(x, y, bp, bw)));
 			}
 		}
 
@@ -730,7 +730,7 @@ void GSLocalMemoryFunctions::WriteImage4HH(GSLocalMemory& mem, int& tx, int& ty,
 		{
 			for (int x = tx; x < tw; x += 8)
 			{
-				GSBlock::UnpackAndWriteBlock4HH(src + (x - tx) / 2, srcpitch, mem.BlockPtr32(x, y, bp, bw));
+				GSBlock::UnpackAndWriteBlock4HH(src + (x - tx) / 2, srcpitch, mem.WriteBlockPtr(mem.BlockNumber32(x, y, bp, bw)));
 			}
 		}
 
@@ -765,7 +765,7 @@ void GSLocalMemoryFunctions::WriteImage24Z(GSLocalMemory& mem, int& tx, int& ty,
 		{
 			for (int x = tx; x < tw; x += 8)
 			{
-				GSBlock::UnpackAndWriteBlock24(src + (x - tx) * 3, srcpitch, mem.BlockPtr32Z(x, y, bp, bw));
+				GSBlock::UnpackAndWriteBlock24(src + (x - tx) * 3, srcpitch, mem.WriteBlockPtr(mem.BlockNumber32Z(x, y, bp, bw)));
 			}
 		}
 

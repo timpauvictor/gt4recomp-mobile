@@ -754,11 +754,29 @@ public:
 
 	u8* BlockPtr(u32 bp) const
 	{
-		#ifdef __ANDROID__
-		if (m_trace_clear_lifetime)
-			m_clear_lifetime.Resolve(bp % GS_MAX_BLOCKS / GS_BLOCKS_PER_PAGE, ClearUse::Read);
+		return const_cast<u8*>(ReadBlockSpan(bp, 1));
+	}
+
+	// Raw block accesses at call sites with a known direction and span.
+	const u8* ReadBlockSpan(u32 block, u32 count) const
+	{
+#ifdef __ANDROID__
+		if (m_trace_clear_lifetime && m_clear_lifetime.Pending())
+		{
+			for (u32 i = 0; i < count; ++i)
+				m_clear_lifetime.Resolve((block + i) % GS_MAX_BLOCKS / GS_BLOCKS_PER_PAGE, ClearUse::Read);
+		}
 #endif
-		return &m_vm8[(bp % GS_MAX_BLOCKS) << 8];
+		return &m_vm8[(block % GS_MAX_BLOCKS) << 8];
+	}
+
+	u8* WriteBlockPtr(u32 block)
+	{
+#ifdef __ANDROID__
+		if (m_trace_clear_lifetime)
+			m_clear_lifetime.Resolve(block % GS_MAX_BLOCKS / GS_BLOCKS_PER_PAGE, ClearUse::PartialWrite);
+#endif
+		return &m_vm8[(block % GS_MAX_BLOCKS) << 8];
 	}
 
 	u8* BlockPtr32(int x, int y, u32 bp, u32 bw) const
