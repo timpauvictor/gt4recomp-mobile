@@ -388,6 +388,9 @@ bool GSSwPrimRenderFunctions::Run(GSRenderer& hw, GSSwPrimRenderState& sw, const
 	data.bbox = bbox;
 	data.frame = g_perfmon.GetFrame();
 
+#ifdef __ANDROID__
+	hw.m_mem.TraceClearUnknown();
+#endif
 	gd.vm = hw.m_mem.m_vm8;
 
 	gd.fbo = context->offset.fb;
@@ -1121,6 +1124,9 @@ bool GSSwPrimRenderFunctions::DrawTexels32(GSRenderer& hw, GSSwPrimRenderState& 
 	const bool vrepeat = gd.t.mask.U16[4] != 0;
 
 	const GSOffset off = hw.m_mem.GetOffset(TEX0.TBP0, TEX0.TBW, TEX0.PSM);
+#ifdef __ANDROID__
+	hw.m_mem.TraceClearUnknown();
+#endif
 	const u32* vm32 = reinterpret_cast<const u32*>(hw.m_mem.m_vm8);
 	constexpr u32 limit = VM_SIZE / 4; // how far a texel's address may reach, in 32-bit pixels
 	static_assert((limit & (limit - 1)) == 0, "the address mask below needs a power of two");
@@ -1482,6 +1488,9 @@ bool GSSwPrimRenderFunctions::DrawMaskedTexels(GSRenderer& hw, GSSwPrimRenderSta
 	const bool vrepeat = gd.t.mask.U16[4] != 0;
 
 	const GSOffset off = hw.m_mem.GetOffset(LEVEL0.TBP0, LEVEL0.TBW, LEVEL0.PSM);
+#ifdef __ANDROID__
+	hw.m_mem.TraceClearUnknown();
+#endif
 	const u8* vm8 = hw.m_mem.m_vm8;
 	const u32* vm32 = reinterpret_cast<const u32*>(vm8);
 

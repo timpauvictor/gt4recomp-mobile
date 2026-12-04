@@ -897,9 +897,9 @@ void GSLocalMemoryFunctions::WriteImageX(GSLocalMemory& mem, int& tx, int& ty, c
 	const u8* pb = (u8*)src;
 	const u16* pw = (u16*)src;
 	const u32* pd = (u32*)src;
-	u8* vm8 = mem.vm8();
-	u16* vm16 = mem.vm16();
-	u32* vm32 = mem.vm32();
+	u8* vm8 = mem.m_vm8;
+	u16* vm16 = reinterpret_cast<u16*>(vm8);
+	u32* vm32 = reinterpret_cast<u32*>(vm8);
 
 	u32 bp = BITBLTBUF.DBP;
 	u32 bw = BITBLTBUF.DBW;
@@ -910,6 +910,20 @@ void GSLocalMemoryFunctions::WriteImageX(GSLocalMemory& mem, int& tx, int& ty, c
 	int h = TRXREG.RRH;
 
 	GSOffset off = mem.GetOffset(bp, bw, BITBLTBUF.DPSM);
+#ifdef __ANDROID__
+	const GSVector4i rect(sx, sy, sx + w, sy + h);
+	const bool full_transfer = (off.psm() == PSMCT32 || off.psm() == PSMZ32) &&
+		w > 0 && h > 0 && tx == sx && ty == sy && len == w * h * 4;
+	if (full_transfer)
+	{
+		const bool full_pages = (bp % GS_BLOCKS_PER_PAGE) == 0 && off.isPageAligned(rect);
+		mem.TraceClearRect(off, rect, full_pages ? GSLocalMemory::ClearUse::FullOverwrite : GSLocalMemory::ClearUse::PartialWrite);
+	}
+	else
+	{
+		mem.TraceClearUnknown();
+	}
+#endif
 
 	switch (BITBLTBUF.DPSM)
 	{
@@ -993,9 +1007,9 @@ void GSLocalMemoryFunctions::ReadImageX(const GSLocalMemory& mem, int& tx, int& 
 	u8* RESTRICT pb = (u8*)dst;
 	u16* RESTRICT pw = (u16*)dst;
 	u32* RESTRICT pd = (u32*)dst;
-	const u32* vm32 = mem.vm32();
-	const u16* vm16 = mem.vm16();
-	const u8* vm8 = mem.vm8();
+	const u8* vm8 = mem.m_vm8;
+	const u32* vm32 = reinterpret_cast<const u32*>(vm8);
+	const u16* vm16 = reinterpret_cast<const u16*>(vm8);
 
 	u32 bp = BITBLTBUF.SBP;
 	u32 bw = BITBLTBUF.SBW;
@@ -1004,6 +1018,15 @@ void GSLocalMemoryFunctions::ReadImageX(const GSLocalMemory& mem, int& tx, int& 
 	int w = TRXREG.RRW;
 
 	GSOffset off = mem.GetOffset(bp, bw, BITBLTBUF.SPSM);
+#ifdef __ANDROID__
+	const int sy = TRXPOS.SSAY;
+	const int h = TRXREG.RRH;
+	if ((off.psm() == PSMCT32 || off.psm() == PSMZ32) &&
+		w > 0 && h > 0 && tx == sx && ty == sy && len == w * h * 4)
+		mem.TraceClearRect(off, GSVector4i(sx, sy, sx + w, sy + h), GSLocalMemory::ClearUse::Read);
+	else
+		mem.TraceClearUnknown();
+#endif
 
 	// printf("spsm=%d x=%d ex=%d y=%d len=%d\n", BITBLTBUF.SPSM, x, ex, y, len);
 
@@ -1020,7 +1043,7 @@ void GSLocalMemoryFunctions::ReadImageX(const GSLocalMemory& mem, int& tx, int& 
 
 			len /= 4;
 
-			u32* vm = mem.vm32();
+			const u32* vm = vm32;
 			GSOffset::PAHelper pa = off.assertSizesMatch(GSLocalMemory::swizzle32).paMulti(0, y);
 
 			while (len > 0)
@@ -1034,7 +1057,7 @@ void GSLocalMemoryFunctions::ReadImageX(const GSLocalMemory& mem, int& tx, int& 
 
 				for (int ex8 = ex - 8; len >= 8 && x <= ex8; len -= 8, x += 8, pd += 8)
 				{
-					u32* ps = &vm[pa.value(x)];
+					const u32* ps = &vm[pa.value(x)];
 
 					GSVector4i::store<false>(&pd[0], GSVector4i::load(ps + 0, ps + 4));
 					GSVector4i::store<false>(&pd[4], GSVector4i::load(ps + 8, ps + 12));

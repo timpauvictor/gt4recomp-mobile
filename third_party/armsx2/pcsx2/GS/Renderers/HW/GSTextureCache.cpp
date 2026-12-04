@@ -107,6 +107,9 @@ void GSTextureCache::VerifyWriteStamps(const GSLocalMemory& mem)
 		m_hash_memo_sweep = std::make_unique<HashMemoSweep>();
 	HashMemoSweep& sweep = *m_hash_memo_sweep;
 
+#ifdef __ANDROID__
+	mem.TraceClearUnknown();
+#endif
 	s_hash_memo_verify_report.sweeps++;
 	for (u32 page = 0; page < GS_MAX_PAGES; page++)
 	{

@@ -5089,6 +5089,9 @@ void GSState::SyncAsyncReadbackMemory()
 		return;
 
 	const std::lock_guard lock(m_async_readback_mutex);
+#ifdef __ANDROID__
+	m_mem.TraceClearUnknown();
+#endif
 	std::memcpy(m_async_readback_mem->m_vm8, m_mem.m_vm8, m_mem.m_vmsize);
 	m_async_readback_page_generations.fill(++m_async_readback_generation);
 }
@@ -5488,6 +5491,9 @@ int GSState::Freeze(freezeData* fd, bool sizeonly)
 	WriteState(data, &m_tr.end);
 	WriteState(data, &m_tr.write);
 	// End of version 9 changes.
+#ifdef __ANDROID__
+	m_mem_target->m_mem.TraceClearUnknown();
+#endif
 	WriteState(data, m_mem_target->m_mem.m_vm8, m_mem_target->m_mem.m_vmsize);
 
 	for (GIFPath& path : m_path)
@@ -5626,6 +5632,9 @@ int GSState::Defrost(const freezeData* fd)
 		m_tr.write = true;
 	}
 
+#ifdef __ANDROID__
+	m_mem_target->m_mem.TraceClearUnknown();
+#endif
 	ReadState(m_mem_target->m_mem.m_vm8, data, m_mem_target->m_mem.m_vmsize);
 	m_mem_target->m_mem.MarkAllPagesWritten();
 

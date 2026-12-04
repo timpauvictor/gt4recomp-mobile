@@ -58,6 +58,11 @@ if(GT4GS_BUILD_TESTS)
     # Keep the fixture's RELRO range backed by load segments on older 4 KiB Android linkers.
     target_link_options(gt4gs_queue_test PRIVATE -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384
         -Wl,-z,separate-loadable-segments)
+    add_executable(gt4gs_clear_lifetime_test tests/gt4gs_clear_lifetime_test.cpp)
+    target_compile_features(gt4gs_clear_lifetime_test PRIVATE cxx_std_20)
+    target_include_directories(gt4gs_clear_lifetime_test PRIVATE "${ARMSX2_ROOT}/pcsx2")
+    target_link_options(gt4gs_clear_lifetime_test PRIVATE -Wl,--rosegment
+        -Wl,-z,max-page-size=4096 -Wl,-z,common-page-size=4096)
     add_executable(gt4gs_vertex_self_copy_test tests/gt4gs_vertex_self_copy_test.cpp)
     target_compile_features(gt4gs_vertex_self_copy_test PRIVATE cxx_std_20)
     target_include_directories(gt4gs_vertex_self_copy_test PRIVATE

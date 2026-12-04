@@ -8,6 +8,11 @@
 #include <algorithm>
 #include <atomic>
 #include <unordered_set>
+#ifdef __ANDROID__
+#include <android/log.h>
+#include <cstdlib>
+#include <cstring>
+#endif
 
 template <typename Fn>
 static void foreachBlock(const GSOffset& off, GSLocalMemory* mem, const GSVector4i& r, u8* dst, int dstpitch, int bpp, Fn&& fn)
@@ -51,6 +56,13 @@ GSLocalMemory::readImage GSLocalMemory::m_readImageX;
 
 GSLocalMemory::GSLocalMemory()
 	: m_clut(this)
+#ifdef __ANDROID__
+	, m_trace_clear_lifetime([] {
+		const char* value = std::getenv("GT4_GS_CLEAR_LIFETIME");
+		const char* replay = std::getenv("GT4_GS_PARITY_REPLAY");
+		return value && replay && std::strcmp(value, "1") == 0 && std::strcmp(replay, "1") == 0;
+	}())
+#endif
 {
 	// The memset below is not a mark, so a fresh memory reads as entirely unseen by the dirty bitmap.
 	static std::atomic<u32> s_next_id{0};
@@ -546,6 +558,10 @@ bool GSLocalMemory::HasOverlap(const u32 src_bp, const u32 src_bw, const u32 src
 
 void GSLocalMemory::Move(const GIFRegBITBLTBUF& BITBLTBUF, const GIFRegTRXPOS& TRXPOS, const GIFRegTRXREG& TRXREG)
 {
+#ifdef __ANDROID__
+	// Overlapping and wrapped moves may interleave reads and writes.
+	TraceClearUnknown();
+#endif
 	// Measured on silicon (SCPH-30001, gs-mem hardware capture 2026-08-11): the GS
 	// stages a local-to-local transfer through a 128-PIXEL buffer -- it reads 128
 	// pixels in walk order, writes them, then reads the next 128. Overlap inside a
@@ -997,3 +1013,28 @@ GSOffset::PageLooper GSOffset::pageLooperForRect(const GSVector4i& rect) const
 	}
 	return out;
 }
+
+#ifdef __ANDROID__
+void GSLocalMemory::CensorClearLifetimes(const char* operation) const
+{
+	__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming", "gs_clear_censor operation=%s pages=%llu",
+		operation, static_cast<unsigned long long>(m_clear_lifetime.Pending()));
+	m_clear_lifetime.ResolveAll(ClearUse::Unknown);
+}
+
+void GSLocalMemory::LogClearLifetime(u64 frame) const
+{
+	if (!m_trace_clear_lifetime)
+		return;
+	__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
+		"gs_clear_lifetime frame=%llu clears=%llu read=%llu partial=%llu overwrite=%llu reclear=%llu unknown=%llu pending=%llu",
+		static_cast<unsigned long long>(frame),
+		static_cast<unsigned long long>(m_clear_lifetime.Clears()),
+		static_cast<unsigned long long>(m_clear_lifetime.Resolved(ClearUse::Read)),
+		static_cast<unsigned long long>(m_clear_lifetime.Resolved(ClearUse::PartialWrite)),
+		static_cast<unsigned long long>(m_clear_lifetime.Resolved(ClearUse::FullOverwrite)),
+		static_cast<unsigned long long>(m_clear_lifetime.Resolved(ClearUse::Reclear)),
+		static_cast<unsigned long long>(m_clear_lifetime.Resolved(ClearUse::Unknown)),
+		static_cast<unsigned long long>(m_clear_lifetime.Pending()));
+}
+#endif

@@ -8,6 +8,10 @@
 #include "GSClut.h"
 #include "MultiISA.h"
 
+#ifdef __ANDROID__
+#include "GSClearLifetime.h"
+#endif
+
 #include "common/Assertions.h"
 
 #include <array>
@@ -479,6 +483,10 @@ public:
 	u8* m_vm8;
 
 	GSClut m_clut;
+#ifdef __ANDROID__
+	const bool m_trace_clear_lifetime;
+	mutable GSClearLifetime<GS_MAX_PAGES> m_clear_lifetime;
+#endif
 
 	// Write stamps: which writes have touched which pages, in order. See MarkPagesWritten().
 	u64 m_write_seq = 1;
@@ -564,9 +572,64 @@ public:
 	GSLocalMemory();
 	~GSLocalMemory();
 
+#ifdef __ANDROID__
+	__forceinline u8* vm8(const char* operation = __builtin_FUNCTION()) const
+	{
+		TraceClearUnknown(operation);
+		return m_vm8;
+	}
+	__forceinline u16* vm16(const char* operation = __builtin_FUNCTION()) const { return reinterpret_cast<u16*>(vm8(operation)); }
+	__forceinline u32* vm32(const char* operation = __builtin_FUNCTION()) const { return reinterpret_cast<u32*>(vm8(operation)); }
+
+	using ClearUse = GSClearLifetime<GS_MAX_PAGES>::Use;
+
+	void TraceClearUnknown(const char* operation = __builtin_FUNCTION()) const
+	{
+		if (m_trace_clear_lifetime && m_clear_lifetime.Pending())
+			CensorClearLifetimes(operation);
+	}
+	void TraceClearRange(u32 first, u32 count, bool eligible)
+	{
+		if (!m_trace_clear_lifetime)
+			return;
+		if (first + count > GS_MAX_PAGES)
+		{
+			TraceClearUnknown();
+			return;
+		}
+		for (u32 page = first; page < first + count; ++page)
+		{
+			if (eligible)
+				m_clear_lifetime.Clear(page);
+			else
+				m_clear_lifetime.Resolve(page, ClearUse::PartialWrite);
+		}
+	}
+
+	void TraceClearRect(const GSOffset& off, const GSVector4i& r, ClearUse use) const
+	{
+		if (!m_trace_clear_lifetime || !m_clear_lifetime.Pending())
+			return;
+		if (!HasPageSet(r))
+		{
+			TraceClearUnknown();
+			return;
+		}
+		off.loopBlocks(r, [this, use](u32 block) {
+			m_clear_lifetime.Resolve(block % GS_MAX_BLOCKS / GS_BLOCKS_PER_PAGE, use);
+		});
+	}
+
+	void LogClearLifetime(u64 frame) const;
+
+private:
+	void CensorClearLifetimes(const char* operation) const;
+public:
+#else
 	__forceinline u8* vm8() const { return m_vm8; }
 	__forceinline u16* vm16() const { return reinterpret_cast<u16*>(m_vm8); }
 	__forceinline u32* vm32() const { return reinterpret_cast<u32*>(m_vm8); }
+#endif
 
 	// Write stamps. Every store into local memory marks the pages it stores to. A mark is one step of a sequence
 	// and each page keeps the step of the last mark that covered it, so a reader that notes WriteSeq() before it
@@ -691,47 +754,51 @@ public:
 
 	u8* BlockPtr(u32 bp) const
 	{
+		#ifdef __ANDROID__
+		if (m_trace_clear_lifetime)
+			m_clear_lifetime.Resolve(bp % GS_MAX_BLOCKS / GS_BLOCKS_PER_PAGE, ClearUse::Read);
+#endif
 		return &m_vm8[(bp % GS_MAX_BLOCKS) << 8];
 	}
 
 	u8* BlockPtr32(int x, int y, u32 bp, u32 bw) const
 	{
-		return &m_vm8[BlockNumber32(x, y, bp, bw) << 8];
+		return &vm8()[BlockNumber32(x, y, bp, bw) << 8];
 	}
 
 	u8* BlockPtr16(int x, int y, u32 bp, u32 bw) const
 	{
-		return &m_vm8[BlockNumber16(x, y, bp, bw) << 8];
+		return &vm8()[BlockNumber16(x, y, bp, bw) << 8];
 	}
 
 	u8* BlockPtr16S(int x, int y, u32 bp, u32 bw) const
 	{
-		return &m_vm8[BlockNumber16S(x, y, bp, bw) << 8];
+		return &vm8()[BlockNumber16S(x, y, bp, bw) << 8];
 	}
 
 	u8* BlockPtr8(int x, int y, u32 bp, u32 bw) const
 	{
-		return &m_vm8[BlockNumber8(x, y, bp, bw) << 8];
+		return &vm8()[BlockNumber8(x, y, bp, bw) << 8];
 	}
 
 	u8* BlockPtr4(int x, int y, u32 bp, u32 bw) const
 	{
-		return &m_vm8[BlockNumber4(x, y, bp, bw) << 8];
+		return &vm8()[BlockNumber4(x, y, bp, bw) << 8];
 	}
 
 	u8* BlockPtr32Z(int x, int y, u32 bp, u32 bw) const
 	{
-		return &m_vm8[BlockNumber32Z(x, y, bp, bw) << 8];
+		return &vm8()[BlockNumber32Z(x, y, bp, bw) << 8];
 	}
 
 	u8* BlockPtr16Z(int x, int y, u32 bp, u32 bw) const
 	{
-		return &m_vm8[BlockNumber16Z(x, y, bp, bw) << 8];
+		return &vm8()[BlockNumber16Z(x, y, bp, bw) << 8];
 	}
 
 	u8* BlockPtr16SZ(int x, int y, u32 bp, u32 bw) const
 	{
-		return &m_vm8[BlockNumber16SZ(x, y, bp, bw) << 8];
+		return &vm8()[BlockNumber16SZ(x, y, bp, bw) << 8];
 	}
 
 	static __forceinline u32 PixelAddress32(int x, int y, u32 bp, u32 bw)
@@ -797,12 +864,12 @@ public:
 
 	__forceinline u32 ReadPixel8(u32 addr) const
 	{
-		return (u32)m_vm8[addr];
+		return (u32)vm8()[addr];
 	}
 
 	__forceinline u32 ReadPixel4(u32 addr) const
 	{
-		return (m_vm8[addr >> 1] >> ((addr & 1) << 2)) & 0x0f;
+		return (vm8()[addr >> 1] >> ((addr & 1) << 2)) & 0x0f;
 	}
 
 	__forceinline u32 ReadPixel8H(u32 addr) const
@@ -949,7 +1016,7 @@ public:
 
 	__forceinline void WritePixel8(u32 addr, u32 c)
 	{
-		m_vm8[addr] = (u8)c;
+		vm8()[addr] = (u8)c;
 	}
 
 	__forceinline void WritePixel4(u32 addr, u32 c)
@@ -957,7 +1024,7 @@ public:
 		int shift = (addr & 1) << 2;
 		addr >>= 1;
 
-		m_vm8[addr] = (u8)((m_vm8[addr] & (0xf0 >> shift)) | ((c & 0x0f) << shift));
+		vm8()[addr] = (u8)((vm8()[addr] & (0xf0 >> shift)) | ((c & 0x0f) << shift));
 	}
 
 	__forceinline static void WritePixel8H(u32* addr, u32 c)

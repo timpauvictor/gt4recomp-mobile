@@ -217,11 +217,12 @@ void GSRendererHW::UpdateSettings(const Pcsx2Config::GSOptions& old_config)
 void GSRendererHW::VSync(u32 field, bool registers_written, bool idle_frame)
 {
 #ifdef __ANDROID__
+	m_mem.LogClearLifetime(++m_clear_census_frame);
 	if (ClearCensusEnabled())
 	{
 		__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
 			"gs_clear_census frame=%llu eligible_pages=%llu",
-			static_cast<unsigned long long>(++m_clear_census_frame),
+			static_cast<unsigned long long>(m_clear_census_frame),
 			static_cast<unsigned long long>(m_clear_census_pages));
 	}
 #endif
@@ -12499,12 +12500,13 @@ void GSRendererHW::ClearGSLocalMemory(const GSOffset& off, const GSVector4i& r, 
 		if (format == GSLocalMemory::PSM_FMT_32)
 		{
 #ifdef __ANDROID__
+			const u32 first_page = off.bp() / GS_BLOCKS_PER_PAGE;
+			const bool eligible = !drawing_mask && off.bw() == fbw && pages_wide &&
+				(off.bp() % GS_BLOCKS_PER_PAGE) == 0 && page_aligned_bottom == bottom && bottom > 0 &&
+				first_page + (static_cast<u64>(bottom / pgs.y) - 1) * fbw + pages_wide <= GS_MAX_PAGES;
 			// Count only the initial deferred-clear candidate class. The count bounds the
 			// stores we could save even if none of these pages needed materialization.
-			const u32 first_page = off.bp() / GS_BLOCKS_PER_PAGE;
-			if (ClearCensusEnabled() && !drawing_mask && off.bw() == fbw && pages_wide &&
-				(off.bp() % GS_BLOCKS_PER_PAGE) == 0 && page_aligned_bottom == bottom && bottom > 0 &&
-				first_page + (static_cast<u64>(bottom / pgs.y) - 1) * fbw + pages_wide <= GS_MAX_PAGES)
+			if (ClearCensusEnabled() && eligible)
 			{
 				m_clear_census_pages += static_cast<u64>(bottom / pgs.y) * pages_wide;
 			}
@@ -12517,7 +12519,10 @@ void GSRendererHW::ClearGSLocalMemory(const GSOffset& off, const GSVector4i& r, 
 			{
 				current_page &= (GS_MAX_PAGES - 1);
 				m_mem.MarkPageRangeWritten(current_page, pages_wide);
-				GSVector4i* ptr = reinterpret_cast<GSVector4i*>(m_mem.vm8() + current_page * GS_PAGE_SIZE);
+#ifdef __ANDROID__
+				m_mem.TraceClearRange(current_page, pages_wide, eligible);
+#endif
+				GSVector4i* ptr = reinterpret_cast<GSVector4i*>(m_mem.m_vm8 + current_page * GS_PAGE_SIZE);
 				GSVector4i* const ptr_end = ptr + iterations_per_page;
 				if (drawing_mask)
 				{
@@ -12544,7 +12549,10 @@ void GSRendererHW::ClearGSLocalMemory(const GSOffset& off, const GSVector4i& r, 
 			{
 				current_page &= (GS_MAX_PAGES - 1);
 				m_mem.MarkPageRangeWritten(current_page, pages_wide);
-				GSVector4i* ptr = reinterpret_cast<GSVector4i*>(m_mem.vm8() + current_page * GS_PAGE_SIZE);
+#ifdef __ANDROID__
+				m_mem.TraceClearRange(current_page, pages_wide, false);
+#endif
+				GSVector4i* ptr = reinterpret_cast<GSVector4i*>(m_mem.m_vm8 + current_page * GS_PAGE_SIZE);
 				GSVector4i* const ptr_end = ptr + iterations_per_page;
 				while (ptr != ptr_end)
 				{
@@ -12567,7 +12575,10 @@ void GSRendererHW::ClearGSLocalMemory(const GSOffset& off, const GSVector4i& r, 
 			{
 				current_page &= (GS_MAX_PAGES - 1);
 				m_mem.MarkPageRangeWritten(current_page, pages_wide);
-				GSVector4i* ptr = reinterpret_cast<GSVector4i*>(m_mem.vm8() + current_page * GS_PAGE_SIZE);
+#ifdef __ANDROID__
+				m_mem.TraceClearRange(current_page, pages_wide, false);
+#endif
+				GSVector4i* ptr = reinterpret_cast<GSVector4i*>(m_mem.m_vm8 + current_page * GS_PAGE_SIZE);
 				GSVector4i* const ptr_end = ptr + iterations_per_page;
 				if (converted_mask)
 				{
@@ -12586,12 +12597,17 @@ void GSRendererHW::ClearGSLocalMemory(const GSOffset& off, const GSVector4i& r, 
 		}
 	}
 
+#ifdef __ANDROID__
+	if (top < bottom)
+		m_mem.TraceClearRect(off, GSVector4i(left, top, right, bottom), GSLocalMemory::ClearUse::PartialWrite);
+#endif
+
 	if (format == GSLocalMemory::PSM_FMT_32)
 	{
 		const u32 mask = drawing_mask;
 		const u32 vcolor = vert_color & ~mask;
 		// Based on WritePixel32
-		u32* vm = m_mem.vm32();
+		u32* vm = reinterpret_cast<u32*>(m_mem.m_vm8);
 		for (int y = top; y < bottom; y++)
 		{
 			GSOffset::PAHelper pa = off.assertSizesMatch(GSLocalMemory::swizzle32).paMulti(0, y);
@@ -12603,7 +12619,7 @@ void GSRendererHW::ClearGSLocalMemory(const GSOffset& off, const GSVector4i& r, 
 	else if (format == GSLocalMemory::PSM_FMT_24)
 	{
 		// Based on WritePixel24
-		u32* vm = m_mem.vm32();
+		u32* vm = reinterpret_cast<u32*>(m_mem.m_vm8);
 		const u32 mask = drawing_mask | 0xff000000u;
 		const u32 write_color = (vert_color & 0xffffffu) & ~mask;
 		for (int y = top; y < bottom; y++)
@@ -12621,7 +12637,7 @@ void GSRendererHW::ClearGSLocalMemory(const GSOffset& off, const GSVector4i& r, 
 		const u16 converted_color = (((vert_color >> 16) & 0x8000) | ((vert_color >> 9) & 0x7C00) | ((vert_color >> 6) & 0x7E0) | ((vert_color >> 3) & 0x1F)) & ~converted_mask;
 
 		// Based on WritePixel16
-		u16* vm = m_mem.vm16();
+		u16* vm = reinterpret_cast<u16*>(m_mem.m_vm8);
 		for (int y = top; y < bottom; y++)
 		{
 			GSOffset::PAHelper pa = off.assertSizesMatch(GSLocalMemory::swizzle16).paMulti(0, y);
