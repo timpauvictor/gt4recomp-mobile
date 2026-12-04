@@ -1,3 +1,12 @@
+## Retroid FIFO CPU profile and readback kicks (2026-12-04)
+
+Shaderc was on the stack for about 59% of GS CPU samples before two slow
+8 KiB downloads in the cold-cache profile. The populated-cache repeat
+completed those requests in 19 and 11 ms. Suppressing proactive kicks
+removed 17–19 submissions in rolling-start controls, with the same
+16 required icon submissions and no clear improvement.
+[Stack and A/B evidence](journal/2026-12-04.md#retroid-fifo-cpu-stack-profile)
+
 ## Retroid Tsukuba readback attribution (2026-12-04)
 
 The 2x rolling-start trace linked 12 of 21 submits in a 67 ms gap to

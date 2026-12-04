@@ -27,10 +27,11 @@ WORLD_CIRCUITS = (
 MENU_CHECKS = {
     "arcade selected": ("03.png", (535, 553, 812, 594), 37),
     "single race": ("04-arcade.png", (82, 700, 1245, 732), 21),
+    "single race icon": ("04-arcade.png", (221, 93, 363, 205), 28),
     "world circuits": ("05-track.png", (141, 125, 563, 197), 44),
     "car selection": ("07-tsukuba.png", (93, 74, 491, 104), 25),
     "ford selected": ("08-manufacturers.png", (277, 169, 458, 235), 29),
-    "ford lineup": ("09-ford.png", (469, 692, 875, 739), 27),
+    "ford lineup": ("09-ford.png", (527, 626, 808, 664), 28),
     "mustang": ("10-mustang.png", (455, 627, 875, 661), 28),
     "color": ("11-color.png", (470, 630, 850, 663), 32),
     "options": ("12-difficulty.png", (518, 164, 850, 199), 23),
@@ -196,7 +197,9 @@ class BSpecRunner(ReplayRunner):
     def stage_race(self):
         self.checkpoint("arcade selected")
         self.confirm()
-        self.checkpoint("single race")
+        # Android can cover the mode footer with the gesture bar after a restart.
+        self.stage("single race", lambda rgb: self.matches("single race", rgb)
+                   or self.matches("single race icon", rgb))
         self.confirm()
         self.checkpoint("world circuits")
         self.confirm()

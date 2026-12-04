@@ -239,6 +239,12 @@ qword count and duration. `vk_readback` records whether the Vulkan
 download submitted a command buffer or waited for an existing fence.
 Both log monotonic nanosecond timestamps for Perfetto correlation.
 
+For a readback-kick A/B, set `GT4_VULKAN_READBACK_KICK_PASSES` to a
+positive pass count. The default is eight. The largest unsigned 32-bit
+value effectively suppresses the proactive kick while keeping required
+readback submits. With wait timing enabled, `vk_readback_kick` records
+each proactive submission.
+
 `GT4_VULKAN_WARM_SHADERC=1` additionally primes the compiler with a
 throwaway fragment shader at Vulkan startup. It leaves the game SPIR-V
 cache untouched. For a seed-only test, place the matching build's

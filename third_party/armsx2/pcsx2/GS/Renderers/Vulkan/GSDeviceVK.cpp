@@ -199,9 +199,19 @@ GSDeviceVK::GSDeviceVK()
 #endif
 
 	std::memset(&m_pipeline_selector, 0, sizeof(m_pipeline_selector));
-	if (g_gs_measurement_overrides.readback_kick_passes != 0)
+	u32 readback_kick_passes = g_gs_measurement_overrides.readback_kick_passes;
+#ifdef __ANDROID__
+	if (const char* value = std::getenv("GT4_VULKAN_READBACK_KICK_PASSES"); value && *value)
 	{
-		m_readback_kick_passes = g_gs_measurement_overrides.readback_kick_passes;
+		if (const auto passes = StringUtil::FromChars<u32>(value); passes && *passes > 0)
+			readback_kick_passes = *passes;
+		else
+			Console.Warning("VK: ignoring invalid GT4_VULKAN_READBACK_KICK_PASSES");
+	}
+#endif
+	if (readback_kick_passes != 0)
+	{
+		m_readback_kick_passes = readback_kick_passes;
 		Console.WriteLn("VK: measurement override: readback kick after %u unsubmitted render passes", m_readback_kick_passes);
 	}
 }
@@ -9918,6 +9928,15 @@ void GSDeviceVK::DoRenderHW(GSHWDrawConfig& config)
 		if (m_frame_resources[next_buffer].fence_counter <= m_completed_fence_counter)
 		{
 			// Submitting does not close an open pass, and this one ends at this draw anyway.
+#ifdef __ANDROID__
+			if (GSVulkanWaitTiming::Enabled())
+			{
+				__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
+					"vk_readback_kick passes=%u fence=%" PRIu64 " begin_ns=%" PRIu64,
+					unsubmitted_passes, static_cast<uint64_t>(GetCurrentFenceCounter()),
+					GSVulkanWaitTiming::MonotonicNanoseconds());
+			}
+#endif
 			EndRenderPass();
 			ExecuteCommandBuffer(WaitType::None);
 		}
