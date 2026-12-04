@@ -99,45 +99,21 @@ shows timing proximity. For direct submit-to-present attribution use
 
 ### Reusable GPU replay and analysis
 
-The smoke test above uses this checkout's navigation-only script. For a
-benchmark, use the separate `start_replay.py` from
-`task/205-retroid-telemetry` or the prepared lab copy. The timed script's
-`--help` lists `--target`, `--capture-seconds` and `--display-timing`.
-`--replay-runner` takes the **path to that Python file**, which the capture
-helper launches with its own Python interpreter.
-
-#### Find the timed runner
-
-Run from the main checkout on the lab host:
+The navigation smoke uses `start_replay.py`. For a timed benchmark,
+use `android/tools/start_replay_timed.py` from this checkout.
+The GPU capture wrapper takes that Python file as its `--replay-runner`
+argument and launches it with the same interpreter.
 
 ```sh
-lab=$(cat /tmp/retroid-drain-harness-path)
-runner="$lab/android/tools/start_replay.py"
-test -f "$runner" && python3 "$runner" --help
-```
-
-The lab copy includes both private screenshot reference sets and the archive
-configuration. If the pointer or copy is gone, extract the complete tools
-directory and copy the local reference sets into the extracted tree. This
-keeps the current branch and worktree intact.
-
-```sh
-lab=$(mktemp -d /tmp/retroid-timed-runner.XXXXXX)
-git archive task/205-retroid-telemetry android/tools | tar -x -C "$lab"
-mkdir -p "$lab/private/retroid-evidence"
-cp -a private/retroid-evidence/replay-navigation \
-      private/retroid-evidence/replay-navigation-dev \
-      "$lab/private/retroid-evidence/"
-if test -f private/retroid-evidence/archive-dir.txt; then
-  cp private/retroid-evidence/archive-dir.txt "$lab/private/retroid-evidence/"
-fi
-runner="$lab/android/tools/start_replay.py"
+runner="$PWD/android/tools/start_replay_timed.py"
 python3 "$runner" --help
 ```
 
-Use `fork/task/205-retroid-telemetry` if only the remote-tracking ref exists.
-Both screenshot sets are needed because the dev runner falls back to shared
-templates for some checkpoints. They are private and kept outside Git.
+Both private screenshot reference sets are required. The dev runner uses
+`private/retroid-evidence/replay-navigation-dev/` and falls back to
+`private/retroid-evidence/replay-navigation/` for shared checkpoints.
+To rotate archived runs, set `--archive-dir` or put the path in
+`private/retroid-evidence/archive-dir.txt`.
 
 #### Run the benchmark
 

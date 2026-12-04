@@ -3957,6 +3957,16 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **State:** Candidate built on `task/203-retroid-gif-single-copy`. Host queue fixture passed. On-device comparison pending.
 - **Acceptance:** Preserve the GIF record bytes and order. Compare the same Retroid replay at 2x against the marked dev baseline, with graphics and power settings fixed.
 
+### TASK-204 — Retroid development APK replay capture (2026-11-29)
+
+- **State:** Implemented on `task/204-dev-replay-capture`.
+- **Acceptance:** Select the known replay in the separately installed dev APK. Verify playback and collect fresh F7/F8 data and optional Android presentation timestamps. Keep retail smoke mode available.
+
+### TASK-205 — Retroid replay telemetry and NAS retention (2026-11-29)
+
+- **State:** Implemented on `task/205-retroid-telemetry` and exercised on the Retroid. The final integration runs from android/tools/start_replay_timed.py.
+- **Acceptance:** Collect timed replay and device performance evidence, keep ten finalized runs locally, verify older archives on the devserver share, and provide bounded analysis of live and archived evidence.
+
 ### TASK-206 — Retroid graphics queue timing (2026-11-29)
 
 - **Branch:** `task/206-retroid-gs-drain`, based on the TASK-203 single-copy renderer.
