@@ -1,9 +1,10 @@
-## Planned Retroid 2x experiments (2026-12-04)
+## Retroid 2x experiments underway (2026-12-04)
 
-Start with the warm Motegi no-wait flare comparison. Then use fixed
-captures to screen draw families and trace the lifetimes of cleared
-GS pages. The plan defines correctness and pacing checks for each.
-[Retroid 2x experiment plan](journal/2026-12-04.md#next-retroid-2x-performance-experiments)
+The first warm Motegi flare comparison is underway. The draw
+screening probe builds for Android, with fixed-capture verification
+pending. The page-clear access review identified the initial safe
+class for measurement.
+[Implementation checkpoint](journal/2026-12-04.md#implementation-checkpoint)
 
 ## Retroid hybrid shader and glare compute trials (2026-12-04)
 
