@@ -4168,3 +4168,10 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Acceptance:** Distinct GS renderer builds with an identical bundled shader compiler reuse exact-source SPIR-V, while keeping independent pipeline selector stamps.
 - **Result:** The second APK loaded 212 saved game and 76 device shaders from the first. The verified payloads were identical. The renderer-specific selector filenames differed.
 - **Research summary:** [Android shader cache across renderer rebuilds](docs/journal/2026-12-04.md#android-shader-cache-across-renderer-rebuilds).
+
+### TASK-240 — Trace Retroid shader and readback overlap (2026-12-04)
+
+- **Branch:** `task/240-retroid-shader-readback-spans`, stacked on TASK-239.
+- **Acceptance:** Attribute a 2x presentation hitch to the measured shader, submit and GPU spans, and separate it from FIFO-only waits.
+- **Result:** The 150 ms Infineon driving gap included 142 ms of GS shaderc work and a 5.6 ms final GPU submit. The rolling-start gap had a separate 49 ms FIFO request with zero shader overlap.
+- **Research summary:** [Retroid Infineon mid-race hitch](docs/journal/2026-12-04.md#retroid-infineon-mid-race-hitch).

@@ -1,3 +1,11 @@
+## Retroid Infineon mid-race hitch (2026-12-04)
+
+A 150 ms 2x presentation gap coincided with 142 ms of synchronous shaderc
+work on the GS thread. The late Vulkan submit took 5.6 ms on the GPU.
+The same run also captured a separate 83 ms rolling-start gap with a
+49 ms FIFO request and no shaderc overlap.
+[Frame and FIFO evidence](journal/2026-12-04.md#retroid-infineon-mid-race-hitch)
+
 ## Android shader cache across renderer rebuilds (2026-12-04)
 
 Bundled Android SPIR-V packs now follow the shader compiler archive's

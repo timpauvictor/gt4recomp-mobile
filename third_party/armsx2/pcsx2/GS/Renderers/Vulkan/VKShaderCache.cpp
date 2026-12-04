@@ -5,6 +5,7 @@
 #include "GS/GSShaderCompileIndicator.h"
 #include "GS/GS.h"
 #include "GS/Renderers/Vulkan/GSDeviceVK.h"
+#include "GS/Renderers/Vulkan/GSVulkanWaitTiming.h"
 #include "GS/Renderers/Vulkan/VKBuilders.h"
 #include "GS/Renderers/Vulkan/VKShaderCache.h"
 
@@ -477,6 +478,9 @@ void VKShaderCache::Open()
 {
 	m_device = GSDeviceVK::GetInstance()->GetDevice();
 #if defined(__ANDROID__)
+	if (GSVulkanWaitTiming::Enabled())
+		__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming", "vk_spirv_trace enabled");
+
 	const char* const warm = std::getenv("GT4_VULKAN_WARM_SHADERC");
 	if (warm && warm[0] == '1' && warm[1] == '\0')
 	{
@@ -761,7 +765,20 @@ std::optional<VKShaderCache::SPIRVCodeVector> VKShaderCache::GetShaderSPV(u32 ty
 		Console.Error("Vulkan: cached SPIR-V is not SPIR-V, recompiling");
 	}
 
+#ifdef __ANDROID__
+	const u64 compile_begin = GSVulkanWaitTiming::Enabled() ? GSVulkanWaitTiming::MonotonicNanoseconds() : 0;
+#endif
 	std::optional<SPIRVCodeVector> spv = CompileShaderToSPV(type, shader_code, GSConfig.UseDebugDevice);
+#ifdef __ANDROID__
+	if (compile_begin != 0)
+	{
+		const u64 compile_end = GSVulkanWaitTiming::MonotonicNanoseconds();
+		__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
+			"vk_spirv_compile stage=%u source_bytes=%u source_hash=%s begin_ns=%" PRIu64 " end_ns=%" PRIu64 " success=%d",
+			type, length, digest.ToHex().c_str(), static_cast<uint64_t>(compile_begin),
+			static_cast<uint64_t>(compile_end), static_cast<int>(spv.has_value()));
+	}
+#endif
 	if (GSCacheFile::Pack* pack = game ? game.get() : device.get(); spv.has_value() && pack)
 		pack->Put(SPIRV_TYPE, key, sizeof(key), spv->data(), spv->size() * sizeof(SPIRVCodeType), 0, false);
 	return spv;
