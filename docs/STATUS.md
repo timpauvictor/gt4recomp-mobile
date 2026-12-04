@@ -1,3 +1,10 @@
+## Retroid eight-course SPIR-V seed (2026-12-04)
+
+The World Circuit training pass retained 313 game and 76 device
+SPIR-V entries for the standard shaderc mode. Fuji, Motegi West
+and Nordschleife completed B-Spec in the expanded cache.
+[Seed and repeat measurements](journal/2026-12-04.md#retroid-eight-course-spir-v-training)
+
 ## Retroid native pipeline cache (2026-12-04)
 
 One 36 ms Infineon FIFO queue wait spent 16 of 17 GS CPU samples

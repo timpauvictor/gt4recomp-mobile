@@ -4241,3 +4241,10 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Acceptance:** Use exact on-device attribution and driver source to rank boundary experiments with observable gates and correctness checks.
 - **Result:** Isolated native cache reuse, identified an asynchronous flush opportunity, and documented experiments for fragment-stage cache keying, image copies, FIFO transfer routing, and tile barriers.
 - **Research summary:** [Mali-G77 driver boundary research](docs/journal/2026-12-04.md#mali-g77-driver-boundary-research).
+
+### TASK-255 — Train the Retroid seed across the eight World Circuits (2026-12-04)
+
+- **Branch:** `task/254-retroid-final-play`.
+- **Acceptance:** Complete the remaining World Circuit training windows and verify both portable SPIR-V pack payloads.
+- **Result:** The expanded archive contains 313 game and 76 device records, with the original five-course seed payloads verified unchanged. A Fuji repeat compiled no new shaders in its measured race window.
+- **Research summary:** [Retroid eight-course SPIR-V training](docs/journal/2026-12-04.md#retroid-eight-course-spir-v-training).
