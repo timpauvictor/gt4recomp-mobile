@@ -1,3 +1,10 @@
+## Planned Retroid 2x experiments (2026-12-04)
+
+Start with the warm Motegi no-wait flare comparison. Then use fixed
+captures to screen draw families and trace the lifetimes of cleared
+GS pages. The plan defines correctness and pacing checks for each.
+[Retroid 2x experiment plan](journal/2026-12-04.md#next-retroid-2x-performance-experiments)
+
 ## Retroid hybrid shader and glare compute trials (2026-12-04)
 
 The hybrid shader matched 244 frames and 55 FIFO replies and moved
