@@ -1935,8 +1935,9 @@ void GSDeviceVK::BeginGpuRenderPassTiming()
 	resources.gpu_renderpass_feedback_draw = false;
 	resources.gpu_renderpass_declared_seen += m_current_framebuffer_feedback_loop != FeedbackLoopFlag_None;
 	resources.gpu_renderpass_sample_slot = GPU_SCENE_SAMPLES;
-	if (!GSVulkanGPUFrameTiming::SampleSceneOperation(
-			++m_gpu_scene_op_ordinal, GSVulkanGPUFrameTiming::kRenderPassSamplePeriod))
+	static const bool sample_all_glare_passes = std::getenv("GT4_GS_GLARE_TRACE") != nullptr;
+	const unsigned period = sample_all_glare_passes ? 1 : GSVulkanGPUFrameTiming::kRenderPassSamplePeriod;
+	if (!GSVulkanGPUFrameTiming::SampleSceneOperation(++m_gpu_scene_op_ordinal, period))
 		return;
 
 	const u32 sample = StartGpuSceneSample(resources);
@@ -2076,14 +2077,14 @@ void GSDeviceVK::LogGpuPassTraffic(const FrameResources& resources, u32 sample, 
 	constexpr std::array reasons{
 		"other", "submit", "target_change", "feedback_change", "layout_transition", "copy", "pass_replaced", "present"};
 	__android_log_print(ANDROID_LOG_INFO, GSVulkanGPUFrameTiming::kLogTag,
-		"gpu_pass_traffic frame=%" PRIu64 " submit=%" PRIu64 " stage=%s gpu_ns=%.1f width=%u height=%u"
+		"gpu_pass_traffic frame=%" PRIu64 " submit=%" PRIu64 " sample=%u stage=%s gpu_ns=%.1f width=%u height=%u"
 		" color_format=%d depth_format=%d color_load=%d color_store=%d depth_load=%d depth_store=%d"
 		" stencil_load=%d stencil_store=%d declared_feedback=%u close=%s"
 		" one_barrier_draws=%u full_barrier_draws=%u full_barrier_subdraws=%u color_barrier_calls=%u depth_barrier_calls=%u"
 		" split_states=%s unclassified_split_draws=%u unclassified_split_subdraws=%u"
 		" dominant_bound_hits=%u dominant_bound_disjoint=%u dominant_bound_capped=%u"
 		" ordinary_states=%s unclassified_ordinary_draws=%u unclassified_ordinary_indices=%" PRIu64,
-		resources.gpu_timing_frame, resources.fence_counter,
+		resources.gpu_timing_frame, resources.fence_counter, sample,
 		stage_names[static_cast<size_t>(resources.gpu_scene_samples[sample])], gpu_ns, traffic.width, traffic.height,
 		traffic.policy_known ? static_cast<int>(color) : -1, traffic.policy_known ? static_cast<int>(depth) : -1,
 		has_color ? static_cast<int>(policy.color_load_op) : -1, has_color ? static_cast<int>(policy.color_store_op) : -1,
@@ -3768,8 +3769,12 @@ bool GSDeviceVK::Create(GSVSyncMode vsync_mode, bool allow_present_throttle)
 
 	if (m_try_hybrid_tfx)
 	{
-		m_hybrid_tfx_pipeline = CreateTFXPipeline(GetHybridTFXFamily(), true);
-		INFO_LOG("VK: Infineon hybrid alpha fallback {}", m_hybrid_tfx_pipeline ? "ready" : "failed");
+		for (size_t index = 0; index < m_hybrid_tfx_pipelines.size(); ++index)
+		{
+			m_hybrid_tfx_pipelines[index] = CreateTFXPipeline(GetHybridTFXFamily(index != 0), true);
+			INFO_LOG("VK: hybrid alpha fallback depth_feedback={} {}", index != 0,
+				m_hybrid_tfx_pipelines[index] ? "ready" : "failed");
+		}
 	}
 
 	InitializeState();
@@ -8071,8 +8076,11 @@ void GSDeviceVK::DestroyResources()
 {
 	// Before anything a worker reads is destroyed.
 	StopPipelinePrecompile();
-	if (m_hybrid_tfx_pipeline != VK_NULL_HANDLE)
-		vkDestroyPipeline(m_device, m_hybrid_tfx_pipeline, nullptr);
+	for (VkPipeline pipeline : m_hybrid_tfx_pipelines)
+	{
+		if (pipeline != VK_NULL_HANDLE)
+			vkDestroyPipeline(m_device, pipeline, nullptr);
+	}
 
 	if (m_tfx_ubo_descriptor_set != VK_NULL_HANDLE)
 		FreePersistentDescriptorSet(m_tfx_ubo_descriptor_set);
@@ -8427,8 +8435,7 @@ VkPipeline GSDeviceVK::CreateTFXPipeline(const PipelineSelector& p, bool hybrid_
 	}
 
 #ifdef __ANDROID__
-	if (m_force_tfx_miss && !hybrid_alpha && pps.key_hi == 0x0000000000200002 &&
-		(pps.key_lo == 0x0044000008110c00 || pps.key_lo == 0x2044000008110c00))
+	if (m_force_tfx_miss && !hybrid_alpha && IsHybridTFXShader(pps))
 	{
 		__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
 			"vk_tfx_hybrid selector=%02x/%016" PRIx64 "/%016" PRIx64 "/%08x/%08x/%02x/%02x worker=%d",
@@ -8651,14 +8658,14 @@ VkPipeline GSDeviceVK::CreateTFXPipeline(const PipelineSelector& p, bool hybrid_
 	return pipeline;
 }
 
-GSDeviceVK::PipelineSelector GSDeviceVK::GetHybridTFXFamily()
+GSDeviceVK::PipelineSelector GSDeviceVK::GetHybridTFXFamily(bool depth_feedback)
 {
-	// Full pipeline selector from the 135 ms Infineon hitch. Only render-target alpha correction is dynamic.
+	// Fixed states measured in the Infineon hitch and the Motegi grid. Only alpha encoding is dynamic.
 	PipelineSelector p;
 	p.vs.key = 0x00000006;
 	p.ps.key_hi = 0x0000000000200002;
 	p.ps.key_lo = 0x0044000008110c00;
-	p.key = 0x0000002e;
+	p.key = depth_feedback ? 0x0000002e : 0x0000000e;
 	p.bs.key = 0x00ba5e01;
 	p.dss.key = 0x02;
 	p.cms.key = 0x0f;
@@ -8666,10 +8673,18 @@ GSDeviceVK::PipelineSelector GSDeviceVK::GetHybridTFXFamily()
 	return p;
 }
 
-bool GSDeviceVK::IsHybridTFXFamily(PipelineSelector p)
+int GSDeviceVK::GetHybridTFXFamilyIndex(PipelineSelector p)
 {
 	p.ps.rta_correction = 0;
-	return p == GetHybridTFXFamily();
+	if (p == GetHybridTFXFamily(false))
+		return 0;
+	return p == GetHybridTFXFamily(true) ? 1 : -1;
+}
+
+bool GSDeviceVK::IsHybridTFXShader(const GSHWDrawConfig::PSSelector& ps)
+{
+	return ps.key_hi == 0x0000000000200002 &&
+		(ps.key_lo == 0x0044000008110c00 || ps.key_lo == 0x2044000008110c00);
 }
 
 void GSDeviceVK::FinishHybridTFX(bool wait)
@@ -8691,30 +8706,31 @@ void GSDeviceVK::FinishHybridTFX(bool wait)
 VkPipeline GSDeviceVK::GetTFXPipeline(const PipelineSelector& p, bool* using_hybrid)
 {
 	*using_hybrid = false;
-	const bool hybrid = m_hybrid_tfx_pipeline != VK_NULL_HANDLE && IsHybridTFXFamily(p);
-	if (hybrid && m_verify_hybrid_tfx)
+	const int family = m_try_hybrid_tfx ? GetHybridTFXFamilyIndex(p) : -1;
+	const VkPipeline fallback = family >= 0 ? m_hybrid_tfx_pipelines[family] : VK_NULL_HANDLE;
+	if (fallback && m_verify_hybrid_tfx)
 	{
-		const u8 variant = static_cast<u8>(1u << p.ps.rta_correction);
+		const u8 variant = static_cast<u8>(1u << (2 * family + p.ps.rta_correction));
 #ifdef __ANDROID__
 		if (!(m_hybrid_verify_seen & variant))
-			__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming", "vk_tfx_hybrid verify rta=%u",
-				static_cast<u32>(p.ps.rta_correction));
+			__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming", "vk_tfx_hybrid verify rta=%u key=%08x",
+				static_cast<u32>(p.ps.rta_correction), p.key);
 #endif
 		m_hybrid_verify_seen |= variant;
 		*using_hybrid = true;
-		return m_hybrid_tfx_pipeline;
+		return fallback;
 	}
-	if (hybrid)
+	if (fallback)
 		FinishHybridTFX(false);
 	const auto it = m_tfx_pipelines.find(p);
 	if (it != m_tfx_pipelines.end())
 	{
 		// Keep rendering through the prebuilt pipeline if background specialization fails.
-		*using_hybrid = hybrid && it->second == VK_NULL_HANDLE;
-		return *using_hybrid ? m_hybrid_tfx_pipeline : it->second;
+		*using_hybrid = fallback && it->second == VK_NULL_HANDLE;
+		return *using_hybrid ? fallback : it->second;
 	}
 
-	if (hybrid)
+	if (fallback)
 	{
 		if (!m_hybrid_tfx_worker.Joinable())
 		{
@@ -8735,12 +8751,12 @@ VkPipeline GSDeviceVK::GetTFXPipeline(const PipelineSelector& p, bool* using_hyb
 				m_tfx_pipelines.emplace(p, VK_NULL_HANDLE);
 			}
 #ifdef __ANDROID__
-			__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming", "vk_tfx_hybrid fallback rta=%u",
-				static_cast<u32>(p.ps.rta_correction));
+			__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming", "vk_tfx_hybrid fallback rta=%u key=%08x",
+				static_cast<u32>(p.ps.rta_correction), p.key);
 #endif
 		}
 		*using_hybrid = true;
-		return m_hybrid_tfx_pipeline;
+		return fallback;
 	}
 
 	// A cache miss compiles SYNCHRONOUSLY on the GS thread, freezing the picture for as long as the
@@ -8906,8 +8922,15 @@ void GSDeviceVK::SetGameIdentity(const std::string& serial, u32 crc)
 	{
 		if (m_precompile_jobs.size() >= max_jobs)
 			break;
-		if ((m_try_hybrid_tfx || m_force_tfx_miss) && IsHybridTFXFamily(rec.key))
-			continue;
+		if (m_try_hybrid_tfx || m_force_tfx_miss)
+		{
+			// Another fixed-state pipeline can warm the same fragment module.
+			GSHWDrawConfig::PSSelector ps = rec.key.ps;
+			if (!rec.key.bs.IsEffective(rec.key.cms))
+				ps.no_color1 = true;
+			if (IsHybridTFXShader(ps))
+				continue;
+		}
 		if (session - rec.last_session > PRECOMPILE_SESSIONS || m_tfx_pipelines.find(rec.key) != m_tfx_pipelines.end())
 			continue;
 		m_precompile_jobs.emplace(rec.key, TFXPrecompileJob());
@@ -10085,9 +10108,9 @@ void GSDeviceVK::DoRenderHW(GSHWDrawConfig& config)
 	const ScopedGuard trace_glare_pass([&]() {
 		if (glare)
 			__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
-				"vk_glare phase=%s fence=%" PRIu64 " finished_passes=%u open=%d indices=%u",
+				"vk_glare phase=%s fence=%" PRIu64 " finished_passes=%u open=%d indices=%u sample=%u",
 				glare, static_cast<uint64_t>(GetCurrentFenceCounter()), m_render_passes_since_submit,
-				InRenderPass(), config.nindices);
+				InRenderPass(), config.nindices, m_frame_resources[m_current_frame].gpu_renderpass_sample_slot);
 	});
 #endif
 	// Mid-frame kick (see m_render_passes_since_submit in the header): while a

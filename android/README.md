@@ -242,9 +242,10 @@ local-to-host transfer setup. The analyzer groups these under
 logged one. Use the digest for correctness experiments and turn it off
 for display timing comparisons.
 
-The Android hybrid TFX experiment covers the two Infineon alpha
-encoding selectors. `GT4_VULKAN_HYBRID_TFX=1` prebuilds the fallback
-and uses a worker for specialization. With wait logging enabled,
+The Android hybrid TFX experiment covers the two alpha encodings
+observed in Infineon and the Motegi grid. `GT4_VULKAN_HYBRID_TFX=1`
+prebuilds the compatible fallback pipelines and uses one worker for
+specialization. With wait logging enabled,
 `GT4_VULKAN_TFX_CONTROLLED_MISS=1` bypasses the SPIR-V pack for the two
 original fragment hashes. `GT4_VULKAN_HYBRID_TFX_VERIFY=1` keeps the
 fallback bound for that family during fixed-input parity playback.

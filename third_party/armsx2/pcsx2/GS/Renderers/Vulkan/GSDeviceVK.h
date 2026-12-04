@@ -778,7 +778,7 @@ private:
 		m_tfx_fragment_shaders;
 	/// GS thread only. A precompiled pipeline moves in here when it is first drawn with.
 	std::unordered_map<PipelineSelector, VkPipeline, PipelineSelectorHash> m_tfx_pipelines;
-	VkPipeline m_hybrid_tfx_pipeline = VK_NULL_HANDLE;
+	std::array<VkPipeline, 2> m_hybrid_tfx_pipelines{};
 	PipelineSelector m_hybrid_tfx_job_key;
 	Threading::Thread m_hybrid_tfx_worker;
 	VkPipeline m_hybrid_tfx_result = VK_NULL_HANDLE;
@@ -907,8 +907,9 @@ private:
 	VkShaderModule GetTFXFragmentShader(const GSHWDrawConfig::PSSelector& sel);
 	VkPipeline CreateTFXPipeline(const PipelineSelector& p, bool hybrid_alpha = false);
 	VkPipeline GetTFXPipeline(const PipelineSelector& p, bool* using_hybrid);
-	static PipelineSelector GetHybridTFXFamily();
-	static bool IsHybridTFXFamily(PipelineSelector p);
+	static PipelineSelector GetHybridTFXFamily(bool depth_feedback);
+	static int GetHybridTFXFamilyIndex(PipelineSelector p);
+	static bool IsHybridTFXShader(const GSHWDrawConfig::PSSelector& ps);
 	VkShaderModule BuildTFXFragmentShader(const GSHWDrawConfig::PSSelector& sel, bool hybrid_alpha);
 	void FinishHybridTFX(bool wait);
 

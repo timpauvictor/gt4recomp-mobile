@@ -4316,5 +4316,5 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 ### TASK-266 — Try fusing the Retroid Motegi glare pair in compute (2026-12-04)
 
 - **Acceptance:** Compare captured intermediate and final pixels, and charge all GPU work and required image transfers on Mali-G77 before a live trial.
-- **Progress:** Captured the real 2x draw pair and verified an isolated compute fixture against its synthetic model on Mali-G77. A capture with a black glare source matched the modeled outputs on the host.
+- **Result:** The original 2x tile-local pass took 0.803 ms median. Fused compute took about 1.615 ms before export and failed exact non-flat pixel parity. Rejected for live use.
 - **Evidence:** [Motegi glare draw pair](docs/journal/2026-12-04.md#motegi-glare-draw-pair).
