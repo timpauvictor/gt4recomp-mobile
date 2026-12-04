@@ -64,7 +64,7 @@ class BSpecRunnerTests(unittest.TestCase):
             output = Path(directory)
             runner = BSpecRunner(argparse.Namespace(
                 target="dev", adb="adb", serial="serial", magick="magick",
-                references=None, timeout=5, race_timeout=30,
+                references=None, timeout=5, race_timeout=30, capture_seconds=None,
             ), output)
             runner.last_screen = b"screenshot"
             replies = iter((
@@ -86,6 +86,7 @@ class BSpecRunnerTests(unittest.TestCase):
                 patch.object(runner, "shell", side_effect=shell),
                 patch.object(runner, "on_game", return_value=True),
                 patch.object(runner, "confirm"),
+                patch.object(runner, "mark"),
                 patch.object(runner, "screen", side_effect=["racing", "results"]),
                 patch.object(runner, "matches", side_effect=lambda label, screen: label == screen),
                 patch("start_bspec.time.monotonic", side_effect=[0, 0, 1, 1, 4, 4]),
@@ -99,3 +100,32 @@ class BSpecRunnerTests(unittest.TestCase):
                              "11\t20\t19\n21\t30\t29\n")
             self.assertTrue((output / "race-start.png").is_file())
             self.assertTrue((output / "results.png").is_file())
+
+
+    def test_bounded_capture_ends_while_race_is_still_running(self):
+        with TemporaryDirectory() as directory:
+            output = Path(directory)
+            runner = BSpecRunner(argparse.Namespace(
+                target="dev", adb="adb", serial="serial", magick="magick",
+                references=None, timeout=5, race_timeout=30, capture_seconds=2,
+            ), output)
+            runner.last_screen = b"screenshot"
+            responses = iter((
+                "SurfaceView[io.github.moesuito.gt4localx/.GameActivity](BLAST)#12",
+                "16666667\n1 10 9", "123", "16666667\n1 10 9\n11 20 19",
+                "123", "16666667\n11 20 19\n21 30 29",
+            ))
+            with (
+                patch.object(runner, "shell", side_effect=lambda *args, **kwargs: next(responses)),
+                patch.object(runner, "on_game", return_value=True),
+                patch.object(runner, "confirm"),
+                patch.object(runner, "mark") as mark,
+                patch.object(runner, "screen", return_value="racing"),
+                patch.object(runner, "matches", side_effect=lambda label, screen: label == screen),
+                patch("start_bspec.time.monotonic", side_effect=[0, 0, 1, 1, 4, 4]),
+                patch("start_bspec.time.sleep"),
+            ):
+                runner.capture_race("123")
+            self.assertTrue((output / "race-window-end.png").is_file())
+            self.assertFalse((output / "results.png").is_file())
+            self.assertEqual(mark.call_args.args, ("capture_window_complete",))

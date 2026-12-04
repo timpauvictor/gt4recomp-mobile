@@ -4,6 +4,7 @@
 import argparse
 import json
 import logging
+import math
 from pathlib import Path
 import shlex
 import subprocess
@@ -235,6 +236,17 @@ class BSpecRunner(ReplayRunner):
                     raise
         raise ReplayError("The grid did not accept the B-Spec selection")
 
+    def mark(self, label):
+        marker = f"{self.output.name}:{label}"
+        self.shell("log", "-t", "GT4BSPEC", marker)
+        entries = self.shell("logcat", "-d", "-v", "monotonic", "-s", "GT4BSPEC").splitlines()
+        line = next((line for line in reversed(entries) if line.endswith(f": {marker}")), None)
+        if line is None:
+            logging.warning("Could not read Android timing marker %s", label)
+        else:
+            with (self.output / "markers.log").open("a", encoding="utf-8") as output:
+                output.write(line + "\n")
+
     def capture_race(self, pid):
         layers = self.shell("dumpsys", "SurfaceFlinger", "--list").splitlines()
         layer = next((line for line in layers if self.package + "/" in line
@@ -254,11 +266,12 @@ class BSpecRunner(ReplayRunner):
         frames = {}
         self.step = "starting B-Spec"
         started = False
-        self.shell("log", "-t", "GT4BSPEC", "director_selected")
+        self.mark("director_selected")
         self.confirm()
         deadline = time.monotonic() + self.args.race_timeout
         startup_deadline = time.monotonic() + self.timeout
         screen_due = 0
+        capture_end = None
         try:
             while time.monotonic() < deadline:
                 if self.shell("pidof", f"{self.package}:game", check=False) != pid or not self.on_game():
@@ -270,15 +283,24 @@ class BSpecRunner(ReplayRunner):
                     if not started and self.matches("racing", rgb):
                         started = True
                         self.step = "waiting for B-Spec Results"
-                        self.shell("log", "-t", "GT4BSPEC", "race_view_visible")
+                        self.mark("race_view_visible")
                         self.screenshot("race-start")
+                        if self.args.capture_seconds is not None:
+                            capture_end = now + self.args.capture_seconds
                     if started and self.matches("results", rgb):
-                        self.shell("log", "-t", "GT4BSPEC", "results_visible")
+                        self.mark("results_visible")
                         self.screenshot("results")
                         if len(frames) < 2:
                             raise ReplayError("Results appeared but presentation timing was unavailable")
                         return
                     screen_due = now + 2
+                if capture_end is not None and now >= capture_end:
+                    self.screen()
+                    self.mark("capture_window_complete")
+                    self.screenshot("race-window-end")
+                    if len(frames) < 2:
+                        raise ReplayError("The capture window ended without presentation timings")
+                    return
                 if not started and now >= startup_deadline:
                     raise ReplayError("The B-Spec broadcast view never appeared")
                 time.sleep(0.55)
@@ -302,18 +324,17 @@ class BSpecRunner(ReplayRunner):
         (self.output / "run.json").write_text(json.dumps({
             "track": WORLD_CIRCUITS[self.args.track - 1][0], "track_index": self.args.track,
             "car": "Ford Mustang GT '05", "package": self.package, "pid": int(pid),
+            "capture_seconds": self.args.capture_seconds,
         }, indent=2) + "\n")
         with (self.output / "game.log").open("wb") as log:
-            self.shell("log", "-t", "GT4BSPEC", "profiling_started")
+            self.mark("profiling_started")
             command = [*self.adb_args, "logcat", "-T", "1", "-v", "monotonic",
-                       "--pid=" + pid, "-s", "GT4Recomp-game"]
+                       "--pid=" + pid, "-s", "GT4Recomp-game", "GT4VulkanTiming"]
             with subprocess.Popen(command, stdout=log) as collector:
                 try:
                     self.capture_race(pid)
                 finally:
                     collector.terminate()
-            (self.output / "markers.log").write_bytes(
-                self.adb("logcat", "-d", "-v", "monotonic", "-s", "GT4BSPEC"))
 
 
 def main():
@@ -323,7 +344,9 @@ def main():
     parser.add_argument("--serial", help="ADB device serial")
     parser.add_argument("--target", choices=("dev", "stable"), default="dev")
     parser.add_argument("--restart", action="store_true", help="Close an existing session of the selected package")
-    parser.add_argument("--stage-only", action="store_true", help="Stop with Director's Mode highlighted at the grid")
+    capture = parser.add_mutually_exclusive_group()
+    capture.add_argument("--stage-only", action="store_true", help="Stop with Director's Mode highlighted at the grid")
+    capture.add_argument("--capture-seconds", type=float, help="End capture this many seconds after the race view appears")
     parser.add_argument("--adb", default="adb")
     parser.add_argument("--magick", default="magick")
     parser.add_argument("--references", type=Path, default=ROOT / "private/retroid-evidence/replay-navigation")
@@ -338,8 +361,10 @@ def main():
         return 0
     if args.serial is None or args.track is None:
         parser.error("--serial and --track are required to run a race")
-    if args.timeout <= 0 or args.race_timeout <= 0:
-        parser.error("Timeouts must be positive")
+    if not all(math.isfinite(value) and value > 0 for value in (args.timeout, args.race_timeout)):
+        parser.error("Timeouts must be positive and finite")
+    if args.capture_seconds is not None and not 0 < args.capture_seconds <= args.race_timeout:
+        parser.error("--capture-seconds must be positive and at most --race-timeout")
 
     args.output.mkdir(parents=True, exist_ok=True)
     output = Path(tempfile.mkdtemp(prefix="run-", dir=args.output))

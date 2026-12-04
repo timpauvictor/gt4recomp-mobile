@@ -43,13 +43,16 @@ Single Race with the Ford Mustang GT '05.
 python3 android/tools/start_bspec.py --list-tracks
 python3 android/tools/start_bspec.py --serial <adb-serial> --track "Laguna Seca"
 python3 android/tools/start_bspec.py --serial <adb-serial> --track 3 --stage-only
+python3 android/tools/start_bspec.py --serial <adb-serial> --track 5 --capture-seconds 70
 ```
 
 The runner defaults to GT4-dev and uses the game's configured renderer and
 scale. Use `--target stable` for the standard app. `--stage-only` stops at the
 grid with Director's Mode selected. `--restart` explicitly allows closing an
 existing session of the selected package. A full run leaves the game on
-Results and does not save a replay.
+Results and does not save a replay. Use `--capture-seconds` for a fixed
+profiling window from the first verified broadcast view. The timed capture
+leaves the race playing and saves a `race-window-end.png` checkpoint.
 
 ADB, ImageMagick 7 and the 1334×750 private reference sets are required.
 `--references` supplies the existing replay-navigation launcher and title
@@ -63,7 +66,9 @@ Under `private/retroid-evidence/bspec-runs/`, each run records screenshot
 checkpoints, the selected course, process log, Android monotonic markers,
 and `surfaceflinger-frame-times.tsv` in the same format as the replay lab.
 The timestamps include the transition into the race. Use the screen markers
-when separating setup time from racing time.
+when separating setup time from racing time. The runner writes each marker
+to disk immediately. `game.log` includes the Vulkan wait and shader tags
+when the installed renderer emits them.
 
 ## Toolchain (exact versions)
 

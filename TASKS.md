@@ -4175,3 +4175,10 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Acceptance:** Attribute a 2x presentation hitch to the measured shader, submit and GPU spans, and separate it from FIFO-only waits.
 - **Result:** The 150 ms Infineon driving gap included 142 ms of GS shaderc work and a 5.6 ms final GPU submit. The rolling-start gap had a separate 49 ms FIFO request with zero shader overlap.
 - **Research summary:** [Retroid Infineon mid-race hitch](docs/journal/2026-12-04.md#retroid-infineon-mid-race-hitch).
+
+### TASK-241 — Bound automated Retroid B-Spec captures (2026-12-04)
+
+- **Branch:** `task/241-retroid-bspec-capture-window`, stacked on TASK-240.
+- **Acceptance:** Capture an optional timed window from the confirmed B-Spec broadcast, persist each monotonic marker, and keep default full-race behavior.
+- **Result:** The Retroid Infineon 70 s smoke completed with both visible checkpoint images, all four ordered markers, a PID-scoped Vulkan log and 4,375 presentation timestamps.
+- **Research summary:** [Timed B-Spec window](docs/journal/2026-12-04.md#timed-b-spec-window).
