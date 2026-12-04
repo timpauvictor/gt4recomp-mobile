@@ -235,6 +235,12 @@ With the FIFO service probe present, `gs_fifo_phase` marks when the GS
 thread starts servicing the request and times its drain, overlap checks
 and local-memory work. Run `analyze_fifo_shader_waits.py` on a monotonic
 log to separate the time before GS service from the Vulkan download.
+Add `GT4_GS_FIFO_DIGEST=1` on a build with the FIFO identity probe to
+include the SHA-256 of each 128-qword reply and the lead time from its
+local-to-host transfer setup. The analyzer groups these under
+`fifo_identity` and includes the transfer descriptor when the service
+logged one. Use the digest for correctness experiments and turn it off
+for display timing comparisons.
 
 For a readback-kick A/B, set `GT4_VULKAN_READBACK_KICK_PASSES` to a
 positive pass count. The default is eight. The largest unsigned 32-bit

@@ -1,3 +1,14 @@
+## Retroid live FIFO queue and reply identity (2026-12-04)
+
+Warm Motegi had same-descriptor replies with different bytes even
+when the read issued no Vulkan download. The transfer setup arrived
+only 3 µs before the request at the median. About 84% of the sampled
+GS CPU work ahead of these FIFO requests was in the renderer library.
+The Mali-G77 fragment-copy experiment lowered median FIFO waits but
+missed more display intervals in the warm bracket.
+[Live identity and CPU evidence](journal/2026-12-04.md#retroid-live-fifo-identity-and-setup-lead-time)
+· [Driver experiment](journal/2026-12-04.md#retroid-mali-g77-fragment-transfer-experiment)
+
 ## Retroid small 2x direct readback (2026-12-04)
 
 The direct path matched 936 reference rows. Its warm Motegi runs

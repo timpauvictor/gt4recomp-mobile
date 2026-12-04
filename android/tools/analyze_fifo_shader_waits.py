@@ -10,8 +10,10 @@ import re
 
 
 PREFIX = re.compile(r"^\s*\d+\.\d+\s+(\d+)\s+(\d+)\s+[A-Z]\s+GT4VulkanTiming:\s+")
-EVENTS = {"gs_fifo", "gs_fifo_phase", "vk_readback", "vk_spirv_compile"}
+EVENTS = {"gs_fifo", "gs_fifo_phase", "gs_fifo_source", "gs_fifo_identity",
+          "vk_readback", "vk_spirv_compile"}
 NS_PER_MS = 1_000_000
+TRANSFER_FIELDS = ("direction", "sbp", "sbw", "psm", "x", "y", "width", "height")
 
 
 @dataclass(frozen=True)
@@ -24,6 +26,7 @@ class Span:
 
 def analyze(lines, pid=None, qwords=None):
     by_pid = defaultdict(lambda: defaultdict(list))
+    identities = {}
     shader_tracing = set()
     for line in lines:
         prefix = PREFIX.match(line)
@@ -42,6 +45,13 @@ def analyze(lines, pid=None, qwords=None):
         if name == "vk_spirv_compile":
             shader_tracing.add(process)
         fields = dict(item.split("=", 1) for item in args)
+        if name == "gs_fifo_identity":
+            identities[(process, thread, int(fields["begin_ns"]))] = fields
+            continue
+        if name == "gs_fifo_source":
+            timestamp = int(fields["time_ns"])
+            by_pid[process][name].append(Span(thread, timestamp, timestamp, fields))
+            continue
         begin, end = int(fields["begin_ns"]), int(fields["end_ns"])
         if begin > 0 and end >= begin:
             by_pid[process][name].append(Span(thread, begin, end, fields))
@@ -101,9 +111,24 @@ def analyze(lines, pid=None, qwords=None):
                                     if first_download is not None else None),
                 "gs_shader_compile_ms": round(shader_ns / NS_PER_MS, 3) if traced and gs_tid is not None else None,
                 "gs_shader_compile_before_download_ms": (round(shader_before_ns / NS_PER_MS, 3)
-                                                         if traced and gs_tid is not None else None),
+                                                         if traced and shader_before_ns is not None else None),
                 "shader_hashes": [span.fields["source_hash"] for span in compiles],
             })
+            identity = identities.get((process, request.tid, request.begin))
+            if identity is not None:
+                setup_ns = int(identity["setup_ns"])
+                fifo_identity = {
+                    "request_id": int(identity["request"]),
+                    "sha256": identity["sha256"],
+                    "setup_lead_ns": request.begin - setup_ns if 0 < setup_ns <= request.begin else None,
+                }
+                if service is not None:
+                    sources = [span.fields for span in records["gs_fifo_source"]
+                               if span.tid == service.tid and service.begin <= span.begin <= service.end
+                               and int(span.fields["qwords"]) == size]
+                    if len(sources) == 1:
+                        fifo_identity["source"] = {field: int(sources[0][field]) for field in TRANSFER_FIELDS}
+                result[-1]["fifo_identity"] = fifo_identity
     return sorted(result, key=lambda entry: entry["begin_ns"])
 
 

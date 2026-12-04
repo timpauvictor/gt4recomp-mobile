@@ -4299,3 +4299,9 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Branch:** `task/263-retroid-small-2x-readback`.
 - **Result:** Matched 936 live reference rows. Candidate had fewer display gaps but slower median FIFO and download waits. Retained as an opt-in experiment.
 - **Evidence:** [Exactness and warm bracket](docs/journal/2026-12-04.md#retroid-small-2x-direct-readback-experiment).
+
+### TASK-264 — Diagnose Retroid GS queue time ahead of FIFO reads (2026-12-04)
+
+- **Branch:** `task/264-retroid-fifo-queue-analysis`.
+- **Result:** Logged live FIFO reply digests and transfer setup. Motegi confirmed that a repeated descriptor can return different bytes even without a Vulkan download.
+- **Evidence:** [Live FIFO identity and setup lead time](docs/journal/2026-12-04.md#retroid-live-fifo-identity-and-setup-lead-time).

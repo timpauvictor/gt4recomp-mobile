@@ -8,6 +8,7 @@
 #include "gt4gs_replayer.h"
 
 #include "common/Console.h"
+#include "common/SHA256.h"
 #include "common/Timer.h"
 
 #include "GS.h"
@@ -57,6 +58,8 @@ constexpr u32 kParityDumpPollVsyncs = 15;
 constexpr u32 kParityDumpFrames = 30;
 constexpr u32 kTransferRegisterFirst = 0x50;  // BITBLTBUF
 constexpr u32 kTransferRegisterLast = 0x52;   // TRXREG
+constexpr u32 kTransferDirection = 0x53;     // TRXDIR
+constexpr u32 kTracedFifoQwords = 128;
 constexpr u64 kDisplayAspectGame = 0;
 constexpr u64 kDisplayAspectFill = 1;
 constexpr u32 kErrorCodeBadArgument = 7;
@@ -78,10 +81,19 @@ u8 s_gif_parts_path = 0;
 std::vector<u8> s_readback_buffer;
 std::vector<u32> s_snapshot_pixels;
 std::string s_parity_dump_request;
+u64 s_readback_setup_ns = 0;
+
+bool TraceFifoIdentity() {
+  static const bool enabled = [] {
+    const char *value = std::getenv("GT4_GS_FIFO_DIGEST");
+    return value && std::strcmp(value, "1") == 0;
+  }();
+  return enabled;
+}
 
 // GIF tag scanner per path: follows PACKED/REGLIST/IMAGE tags across records and copies A+D writes to BITBLTBUF,
-// TRXPOS and TRXREG (0x50-0x52) into vif1.transfer_registers, as Gif_HandlerAD does on the EE side. Only the
-// unsynchronized readback mode reads these.
+// TRXPOS and TRXREG (0x50-0x52) into vif1.transfer_registers, as Gif_HandlerAD does on the EE side.
+// TRXDIR also timestamps the local-to-host setup seen by the bridge when the FIFO identity trace is enabled.
 struct GifTransferRegisterScanner {
   u32 loops_left = 0;
   u32 registers = 0;
@@ -110,8 +122,12 @@ struct GifTransferRegisterScanner {
         const u32 descriptor = static_cast<u32>((descriptors >> (4 * register_index)) & 0xF);
         if (descriptor == 0xE) {
           const u32 address = static_cast<u32>(high & 0xFF);
-          if (address >= kTransferRegisterFirst && address <= kTransferRegisterLast)
+          if (address >= kTransferRegisterFirst && address <= kTransferRegisterLast) {
             vif1.transfer_registers[address - kTransferRegisterFirst] = low;
+            s_readback_setup_ns = 0;
+          } else if (address == kTransferDirection && TraceFifoIdentity()) {
+            s_readback_setup_ns = (low & 3) == 1 ? GSVulkanWaitTiming::MonotonicNanoseconds() : 0;
+          }
         }
         if (++register_index == registers) {
           register_index = 0;
@@ -196,6 +212,7 @@ void HardReset() {
   s_display_field = false;
   s_registers_written = false;
   s_gif_parts.clear();
+  s_readback_setup_ns = 0;
   for (GifTransferRegisterScanner &scanner : s_transfer_scanners) scanner = {};
   std::memset(vif1.transfer_registers, 0, sizeof(vif1.transfer_registers));
   MTGS::ResetGS(true);
@@ -319,6 +336,8 @@ bool DoReadFifo(const Record &record) {
   // One extra quadword: some transfers write past the requested size (as in the dump replayer).
   s_readback_buffer.resize(static_cast<size_t>(bytes) + 16);
   const u64 trace_begin = GSVulkanWaitTiming::Enabled() ? GSVulkanWaitTiming::MonotonicNanoseconds() : 0;
+  const u64 setup_ns = s_readback_setup_ns;
+  s_readback_setup_ns = 0;
   MTGS::InitAndReadFIFO(s_readback_buffer.data(), read.qwords);
   if (trace_begin != 0) {
     const u64 trace_end = GSVulkanWaitTiming::MonotonicNanoseconds();
@@ -326,6 +345,13 @@ bool DoReadFifo(const Record &record) {
                         "gs_fifo frame=%" PRIu64 " qwords=%u begin_ns=%" PRIu64 " end_ns=%" PRIu64,
                         static_cast<uint64_t>(s_frame), read.qwords, static_cast<uint64_t>(trace_begin),
                         static_cast<uint64_t>(trace_end));
+    if (read.qwords == kTracedFifoQwords && TraceFifoIdentity()) {
+      const std::string hash = SHA256Digest::HashHex(s_readback_buffer.data(), static_cast<size_t>(bytes));
+      __android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
+                          "gs_fifo_identity request=%" PRIu64 " begin_ns=%" PRIu64 " setup_ns=%" PRIu64 " sha256=%s",
+                          static_cast<uint64_t>(read.request_id), static_cast<uint64_t>(trace_begin),
+                          static_cast<uint64_t>(setup_ns), hash.c_str());
+    }
   }
   const u32 status = (EmuConfig.GS.HWDownloadMode == GSHardwareDownloadMode::Disabled && GSIsHardwareRenderer())
                          ? proto::kReadbackZeroFilled
@@ -356,6 +382,7 @@ bool DoReset(const Record &record) {
     // Protocol bit N = path N; GSState::SoftReset bit 0 = PATH1, bit 1 = PATH2, bit 2 = PATH3.
     const u32 mask = (reset.path_mask >> 1) & 7;
     s_gif_parts.clear();
+    s_readback_setup_ns = 0;
     for (u32 path = 0; path < 3; ++path) {
       if (mask & (1u << path)) s_transfer_scanners[path] = {};
     }

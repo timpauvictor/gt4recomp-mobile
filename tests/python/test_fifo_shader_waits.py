@@ -57,3 +57,34 @@ class FifoShaderWaitTests(unittest.TestCase):
         self.assertEqual(request["service_phases_ms"], {"drain_before": 2.8})
         self.assertEqual(request["service_before_download_ms"], 3.0)
         self.assertEqual(request["download_ms"], 1.5)
+
+    def test_service_with_shader_trace_and_no_download(self):
+        rows = [
+            row(11, 21, "vk_spirv_trace enabled"),
+            row(11, 20, "gs_fifo frame=50 qwords=128 begin_ns=1000000 end_ns=12000000"),
+            row(11, 21, "gs_fifo_phase phase=service qwords=128 begin_ns=11000000 end_ns=11900000"),
+            row(11, 21, "vk_spirv_compile source_hash=queued begin_ns=5000000 end_ns=6000000"),
+        ]
+        request, = analyze(rows)
+        self.assertEqual(request["queue_to_service_ms"], 10.0)
+        self.assertEqual(request["download_flushes"], 0)
+        self.assertEqual(request["gs_shader_compile_ms"], 1.0)
+        self.assertIsNone(request["gs_shader_compile_before_download_ms"])
+
+    def test_identity_joins_the_request_and_source_on_their_own_threads(self):
+        src = "gs_fifo_source qwords=128 direction=1 sbp=32 sbw=2 psm=0 x=0 y=1 width=64 height=8"
+        rows = [
+            row(11, 22, f"{src} time_ns=6000000"),
+            row(11, 21, f"{src} time_ns=9000000"),
+            row(11, 21, "gs_fifo_phase phase=service qwords=128 begin_ns=5000000 end_ns=8000000"),
+            row(11, 21, f"{src} time_ns=6000000"),
+            row(11, 20, "gs_fifo frame=50 qwords=128 begin_ns=1000000 end_ns=10000000"),
+            row(11, 90, "gs_fifo_identity request=3 begin_ns=1000000 setup_ns=9 sha256=other_thread"),
+            row(11, 20, "gs_fifo_identity request=4 begin_ns=1000000 setup_ns=997000 sha256=reply"),
+        ]
+        request, = analyze(rows)
+        self.assertEqual(request["fifo_identity"], {
+            "request_id": 4, "setup_lead_ns": 3000, "sha256": "reply",
+            "source": {"direction": 1, "sbp": 32, "sbw": 2, "psm": 0, "x": 0,
+                       "y": 1, "width": 64, "height": 8},
+        })
