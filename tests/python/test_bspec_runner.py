@@ -54,6 +54,17 @@ class BSpecRunnerTests(unittest.TestCase):
         runner.templates["a-spec"] = crop(dimmed, MENU_CHECKS["a-spec"][1])
         self.assertFalse(runner.matches("a-spec", dimmed))
 
+    def test_grid_cursor_fallback_requires_the_grid_icon(self):
+        runner = BSpecRunner(argparse.Namespace(
+            target="dev", adb="adb", serial="serial", magick="magick",
+            references=None, timeout=5,
+        ), None)
+        with patch.object(runner, "matches", side_effect=lambda label, screen: label in screen):
+            covered_footer = {"a-spec cursor", "grid headset"}
+            self.assertTrue(runner.grid_highlights("a-spec", covered_footer))
+            self.assertFalse(runner.grid_highlights("b-spec", covered_footer))
+            self.assertFalse(runner.grid_highlights("a-spec", {"a-spec cursor"}))
+
     def test_presentation_rows_skip_refresh_and_pending_fences(self):
         raw = "16666667\n1 0 1\n15 9223372036854775807 18\n22 30 27\n"
         self.assertEqual(list(presentation_rows(raw)), [(30, (22, 30, 27))])

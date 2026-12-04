@@ -4210,3 +4210,10 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Acceptance:** Distinguish queued time, real FIFO service, and nested Vulkan download in the same logged request.
 - **Result:** The slowest sampled Infineon 8 KiB read took 46.2 ms, including 38.7 ms before GS service and a 7.3 ms Vulkan download. The measured service phase before download took 0.1 ms.
 - **Research summary:** [Retroid FIFO queue and service split](docs/journal/2026-12-04.md#retroid-fifo-queue-and-service-split).
+
+### TASK-252 — Recognize the Retroid B-Spec grid with a covered footer (2026-12-04)
+
+- **Branch:** `task/252-retroid-bspec-grid-cursor`, stacked on TASK-251.
+- **Acceptance:** Identify A-Spec and B-Spec from the visible grid when Android's gesture bar obscures their footer.
+- **Result:** The saved gesture-covered A-Spec checkpoint and four B-Spec course grids classified correctly. The updated runner completed the subsequent Infineon comparison.
+- **Research summary:** [B-Spec grid selection](docs/journal/2026-12-04.md#retroid-b-spec-grid-selection).

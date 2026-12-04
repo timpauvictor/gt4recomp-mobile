@@ -38,6 +38,9 @@ MENU_CHECKS = {
     "options": ("12-difficulty.png", (518, 164, 850, 199), 23),
     "a-spec": ("13-grid.png", (454, 699, 885, 738), 22),
     "b-spec": ("14-bspec.png", (454, 699, 885, 738), 22),
+    "a-spec cursor": ("13-grid.png", (350, 624, 380, 650), 20),
+    "b-spec cursor": ("14-bspec.png", (509, 624, 540, 650), 20),
+    "grid headset": ("13-grid.png", (478, 595, 493, 615), 16),
     "racing": ("15-running.png", (396, 32, 941, 124), 24),
     "results": ("19-finish-check.png", (571, 627, 763, 667), 24),
 }
@@ -126,6 +129,12 @@ class BSpecRunner(ReplayRunner):
 
     def confirm(self):
         self.key("W", long=True)
+
+    def grid_highlights(self, mode, rgb):
+        # Android's gesture bar can cover the footer while the race grid is live.
+        return self.matches(mode, rgb) or (
+            self.matches("grid headset", rgb) and self.matches(f"{mode} cursor", rgb)
+        )
 
     def screenshot(self, name):
         (self.output / f"{name}.png").write_bytes(self.last_screen)
@@ -221,18 +230,18 @@ class BSpecRunner(ReplayRunner):
         self.confirm()
         self.checkpoint("options")
         self.confirm()
-        self.checkpoint("a-spec")
+        self.stage("a-spec", lambda rgb: self.grid_highlights("a-spec", rgb))
         # The footer is drawn before the grid accepts input. Recheck it after each move.
         for _ in range(3):
             time.sleep(0.8)
             self.key("DPAD_RIGHT")
             try:
                 self.wait("B-Spec: Director's Mode",
-                          lambda: self.matches("b-spec", self.screen()), timeout=2)
+                          lambda: self.grid_highlights("b-spec", self.screen()), timeout=2)
                 self.screenshot("grid")
                 return
             except ReplayError:
-                if not self.matches("a-spec", self.screen()):
+                if not self.grid_highlights("a-spec", self.screen()):
                     raise
         raise ReplayError("The grid did not accept the B-Spec selection")
 
