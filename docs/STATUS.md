@@ -1,3 +1,11 @@
+## Retroid native pipeline cache (2026-12-04)
+
+One 36 ms Infineon FIFO queue wait spent 16 of 17 GS CPU samples
+inside malisx2 graphics pipeline creation. Restarting the same APK
+with the learned native cache and 325 selectors removed sampled
+pipeline creation from the corresponding FIFO queue windows.
+[Native pipeline and CPU targeting evidence](journal/2026-12-04.md#retroid-native-graphics-pipeline-cpu-profile)
+
 ## Retroid FIFO queue and service split (2026-12-04)
 
 The slowest newly profiled Infineon 8 KiB FIFO read took 46 ms.

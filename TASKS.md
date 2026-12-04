@@ -4217,3 +4217,10 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Acceptance:** Identify A-Spec and B-Spec from the visible grid when Android's gesture bar obscures their footer.
 - **Result:** The saved gesture-covered A-Spec checkpoint and four B-Spec course grids classified correctly. The updated runner completed the subsequent Infineon comparison.
 - **Research summary:** [B-Spec grid selection](docs/journal/2026-12-04.md#retroid-b-spec-grid-selection).
+
+### TASK-253 — Profile Retroid native pipeline compilation and CPU targeting (2026-12-04)
+
+- **Branch:** `task/253-retroid-native-pipeline-profiling`, stacked on TASK-252.
+- **Acceptance:** Symbolize the queued work before a long readback and bracket the Retroid-specific ARM64 compiler target.
+- **Result:** The first sampled Infineon 35.7 ms wait was dominated by native pipeline creation. The learned cache and same-APK restart removed those compiler stacks from the sampled FIFO windows. Six Suzuka runs gave overlapping pacing and readback timings across compiler targets.
+- **Research summary:** [Retroid native graphics pipeline CPU profile](docs/journal/2026-12-04.md#retroid-native-graphics-pipeline-cpu-profile).
