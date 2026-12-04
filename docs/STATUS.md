@@ -1,3 +1,11 @@
+## Retroid GLSL compiler warm-up (2026-12-04)
+
+The Android shaderc primer uses GLSL 460 core, the same version as TFX.
+With the same five-track seed on Fuji, the first uncached shader fell
+from 129 ms to 11–12 ms. The corresponding driving gap fell from 167 ms
+to 33–50 ms. Rolling-start FIFO gaps remain.
+[Fuji A/B and cache evidence](journal/2026-12-04.md#retroid-glsl-compiler-warm-up)
+
 ## Retroid Infineon mid-race hitch (2026-12-04)
 
 A 150 ms 2x presentation gap coincided with 142 ms of synchronous shaderc

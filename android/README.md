@@ -263,9 +263,9 @@ value effectively suppresses the proactive kick while keeping required
 readback submits. With wait timing enabled, `vk_readback_kick` records
 each proactive submission.
 
-`GT4_VULKAN_WARM_SHADERC=1` additionally primes the compiler with a
-throwaway fragment shader at Vulkan startup. It leaves the game SPIR-V
-cache untouched. For a seed-only test, place the matching build's
+`GT4_VULKAN_WARM_SHADERC=1` primes the compiler at Vulkan startup with
+a throwaway fragment shader using the same GLSL 460 core version as TFX.
+The throwaway shader stays outside the SPIR-V cache. For a seed-only test, place the matching build's
 `gs_packs/` directory under an absolute seed root and set
 `GT4_VULKAN_CACHE_SEED=/absolute/seed-root` in `debug.env`. Use a separate,
 app-writable `[Folders] Cache` directory in the GS overrides INI. For each

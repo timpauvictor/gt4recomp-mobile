@@ -4189,3 +4189,10 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Acceptance:** Summarize repeatable racing windows from saved B-Spec runs without uploading raw logs, with PID-scoped Vulkan events and explicit coverage.
 - **Result:** Reproduced the 83.303 ms rolling gap and the 149.953 ms driving gap from saved Infineon evidence, with the corresponding FIFO request and shader digests.
 - **Research summary:** [B-Spec window comparison](docs/journal/2026-12-04.md#b-spec-window-comparison).
+
+### TASK-247 — Warm the GLSL version used by the Retroid Vulkan renderer (2026-12-04)
+
+- **Branch:** `task/247-retroid-glsl-version-primer`, stacked on TASK-246.
+- **Acceptance:** Warm TFX's GLSL version through the existing opt-in, demonstrate a shorter compile and presentation gap for the same uncached shader, and verify identical cached SPIR-V.
+- **Result:** At 2x on Fuji, 460 priming reduced the matching shader from 129 ms to 11–12 ms and the presentation gap from 167 ms to 33–50 ms. Cache payloads in the first pair matched byte-for-byte.
+- **Research summary:** [Retroid GLSL compiler warm-up](docs/journal/2026-12-04.md#retroid-glsl-compiler-warm-up).

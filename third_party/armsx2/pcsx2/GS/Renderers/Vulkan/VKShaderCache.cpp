@@ -484,11 +484,13 @@ void VKShaderCache::Open()
 	const char* const warm = std::getenv("GT4_VULKAN_WARM_SHADERC");
 	if (warm && warm[0] == '1' && warm[1] == '\0')
 	{
-		// Exercise compiler initialization and the first fragment compile before rendering.
-		// The throwaway result never enters the game shader cache.
+		// Glslang initializes built-in tables per GLSL version. Use the same
+		// directive as TFX so startup primes the compiler used once racing.
+		// The throwaway result stays outside the cache.
+		std::string source(GLSL_VERSION_DIRECTIVE);
+		source += "layout(location=0) out vec4 color;\nvoid main() { color = vec4(1.0); }\n";
 		const Common::Timer timer;
-		const auto spv = CompileShaderToSPV(shaderc_fragment_shader,
-			"#version 450\nlayout(location=0) out vec4 color;\nvoid main() { color = vec4(1.0); }\n", false);
+		const auto spv = CompileShaderToSPV(shaderc_fragment_shader, source, false);
 		INFO_LOG("Vulkan: shaderc warm-up {} in {:.2f} ms",
 			spv ? "completed" : "failed", timer.GetTimeMilliseconds());
 	}

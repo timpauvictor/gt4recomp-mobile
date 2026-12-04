@@ -6598,7 +6598,7 @@ static void AddShaderHeader(std::stringstream& ss)
 	const GSDeviceVK* dev = GSDeviceVK::GetInstance();
 	const GSDevice::FeatureSupport features = dev->Features();
 
-	ss << "#version 460 core\n";
+	ss << VKShaderCache::GLSL_VERSION_DIRECTIVE;
 	ss << "#extension GL_EXT_samplerless_texture_functions : require\n";
 
 	// Mali driver-bug shader gate (currently the EQUAL_WZ_CORRUPTS_DEPTH z-nudge in
