@@ -1,3 +1,10 @@
+## Retroid GT4-dev play build refresh (2026-12-04)
+
+A fresh ARM64 renderer build is installed as Gran Turismo 4-dev.
+It booted at 2x with the existing malisx2 play profile, and Replay
+Theater showed the existing dev replay.
+[Verified APK and profile](journal/2026-12-04.md#retroid-gt4-dev-play-build-refresh)
+
 ## Retroid live FIFO queue and reply identity (2026-12-04)
 
 Warm Motegi had same-descriptor replies with different bytes even
