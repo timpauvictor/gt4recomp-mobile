@@ -34,6 +34,37 @@ to point to another directory with the same checkpoint filenames. Use
 and screenshots under `private/retroid-evidence/replay-runs/`. A successful
 run leaves the first replay playing with the current launcher settings.
 
+## Retroid B-Spec World Circuits
+
+List the eight courses verified on the Retroid or run an unattended Arcade
+Single Race with the Ford Mustang GT '05.
+
+```sh
+python3 android/tools/start_bspec.py --list-tracks
+python3 android/tools/start_bspec.py --serial <adb-serial> --track "Laguna Seca"
+python3 android/tools/start_bspec.py --serial <adb-serial> --track 3 --stage-only
+```
+
+The runner defaults to GT4-dev and uses the game's configured renderer and
+scale. Use `--target stable` for the standard app. `--stage-only` stops at the
+grid with Director's Mode selected. `--restart` explicitly allows closing an
+existing session of the selected package. A full run leaves the game on
+Results and does not save a replay.
+
+ADB, ImageMagick 7 and the 1334×750 private reference sets are required.
+`--references` supplies the existing replay-navigation launcher and title
+references. `--bspec-references` defaults to
+`private/retroid-evidence/bspec-research/` and contains the supervised menu
+screenshots and `world-inventory/1.png` through `8.png`. The runner recognizes
+the highlighted thumbnail before confirming it. If a course is locked or
+the local carousel does not match, it stops with a diagnostic screenshot.
+
+Under `private/retroid-evidence/bspec-runs/`, each run records screenshot
+checkpoints, the selected course, process log, Android monotonic markers,
+and `surfaceflinger-frame-times.tsv` in the same format as the replay lab.
+The timestamps include the transition into the race. Use the screen markers
+when separating setup time from racing time.
+
 ## Toolchain (exact versions)
 
 | Piece | Version | Where |

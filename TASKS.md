@@ -4133,3 +4133,10 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Acceptance:** Import valid packs from a shell-owned seed, learn missing variants during replay, and reload the expanded app-owned cache after a process restart.
 - **Result:** The app learned 171 selectors and 109 game SPIR-V entries during the measured window. After restart, it loaded the expanded local cache and scheduled all 208 recorded pipelines.
 - **Research summary:** [Writable Retroid shader cache seed](docs/journal/2026-12-04.md#writable-retroid-shader-cache-seed).
+
+### TASK-235 — Retroid World Circuits B-Spec runner (2026-12-04)
+
+- **Branch:** `task/235-retroid-bspec-world-circuits`, stacked on TASK-234.
+- **Acceptance:** Identify all eight selectable World Circuits on the Retroid, automate Ford Mustang GT '05 B-Spec navigation and collect presentation timing through Results.
+- **Result:** Tsukuba completed unattended at 2x on GT4-dev. The analyzer accepted 9,863 captured presentations. All eight course thumbnails were verified offline.
+- **Usage:** [Retroid B-Spec World Circuits](android/README.md#retroid-b-spec-world-circuits).

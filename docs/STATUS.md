@@ -1,3 +1,11 @@
+## Retroid World Circuits B-Spec runner (2026-12-04)
+
+The Android lab runner accepts the eight World Circuits visible on the
+Retroid by name or index. It verifies the selected course and Mustang,
+starts B-Spec Director's Mode, and records the visible race start and
+Results alongside SurfaceFlinger presentation timing.
+[Runner usage](../android/README.md#retroid-b-spec-world-circuits)
+
 ## Writable Retroid shader cache seed (2026-12-04)
 
 GT4 imports compatible starter packs into an app-owned cache. At 2x on
