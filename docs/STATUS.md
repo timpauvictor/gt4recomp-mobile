@@ -1,10 +1,12 @@
 ## Retroid 2x experiments underway (2026-12-04)
 
-The first warm Motegi flare comparison is underway. The draw
-screening probe builds for Android, with fixed-capture verification
-pending. The page-clear access review identified the initial safe
-class for measurement.
-[Implementation checkpoint](journal/2026-12-04.md#implementation-checkpoint)
+Two warm Motegi pairs had 15 and 21 gaps above 20 ms with normal
+flares, compared with one and zero under the no-wait probe. The
+probe also hides the effect. The draw-screening APK replays the
+fixed Motegi control, and the census counted 3,108 eligible page
+clears over 34 frames. Exact omission checks and clear-page
+lifetimes are pending.
+[Experiment checkpoint and results](journal/2026-12-04.md#implementation-checkpoint)
 
 ## Retroid hybrid shader and glare compute trials (2026-12-04)
 
