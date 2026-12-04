@@ -13,6 +13,7 @@
 #include "GS.h"
 #include "GS/GS.h"
 #include "GS/GSDumpBundle.h"
+#include "GS/Renderers/Vulkan/GSVulkanWaitTiming.h"
 #include "GSDumpReplayer.h"
 #include "Gif_Unit.h"
 #include "Host.h"
@@ -317,7 +318,15 @@ bool DoReadFifo(const Record &record) {
   const u64 bytes = static_cast<u64>(read.qwords) * 16;
   // One extra quadword: some transfers write past the requested size (as in the dump replayer).
   s_readback_buffer.resize(static_cast<size_t>(bytes) + 16);
+  const u64 trace_begin = GSVulkanWaitTiming::Enabled() ? GSVulkanWaitTiming::MonotonicNanoseconds() : 0;
   MTGS::InitAndReadFIFO(s_readback_buffer.data(), read.qwords);
+  if (trace_begin != 0) {
+    const u64 trace_end = GSVulkanWaitTiming::MonotonicNanoseconds();
+    __android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
+                        "gs_fifo frame=%" PRIu64 " qwords=%u begin_ns=%" PRIu64 " end_ns=%" PRIu64,
+                        static_cast<uint64_t>(s_frame), read.qwords, static_cast<uint64_t>(trace_begin),
+                        static_cast<uint64_t>(trace_end));
+  }
   const u32 status = (EmuConfig.GS.HWDownloadMode == GSHardwareDownloadMode::Disabled && GSIsHardwareRenderer())
                          ? proto::kReadbackZeroFilled
                          : proto::kReadbackOk;

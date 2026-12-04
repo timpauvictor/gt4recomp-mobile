@@ -6,6 +6,7 @@
 #include "GS/Renderers/Vulkan/GSDeviceVK.h"
 #include "GS/Renderers/Vulkan/GSTextureVK.h"
 #include "GS/Renderers/Vulkan/VKBuilders.h"
+#include "GS/Renderers/Vulkan/GSVulkanWaitTiming.h"
 
 #include "common/Assertions.h"
 #include "common/Console.h"
@@ -1036,21 +1037,35 @@ void GSDownloadTextureVK::Flush()
 
 	m_needs_flush = false;
 
-	if (GSDeviceVK::GetInstance()->GetCompletedFenceCounter() >= m_copy_fence_counter)
+	GSDeviceVK* const dev = GSDeviceVK::GetInstance();
+	if (dev->GetCompletedFenceCounter() >= m_copy_fence_counter)
 		return;
 
-	// Need to execute command buffer.
-	if (GSDeviceVK::GetInstance()->GetCurrentFenceCounter() == m_copy_fence_counter)
+	const bool needs_submit = dev->GetCurrentFenceCounter() == m_copy_fence_counter;
+#ifdef __ANDROID__
+	const u64 trace_begin = GSVulkanWaitTiming::Enabled() ? GSVulkanWaitTiming::MonotonicNanoseconds() : 0;
+#endif
+	if (needs_submit)
 	{
-		if (GSDeviceVK::GetInstance()->InRenderPass())
-			GSDeviceVK::GetInstance()->EndRenderPass();
+		if (dev->InRenderPass())
+			dev->EndRenderPass();
 
-		GSDeviceVK::GetInstance()->ExecuteCommandBufferForReadback();
+		dev->ExecuteCommandBufferForReadback();
 	}
 	else
 	{
-		GSDeviceVK::GetInstance()->WaitForFenceCounter(m_copy_fence_counter);
+		dev->WaitForFenceCounter(m_copy_fence_counter);
 	}
+#ifdef __ANDROID__
+	if (trace_begin != 0)
+	{
+		const u64 trace_end = GSVulkanWaitTiming::MonotonicNanoseconds();
+		__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
+			"vk_readback mode=%s fence=%" PRIu64 " begin_ns=%" PRIu64 " end_ns=%" PRIu64,
+			needs_submit ? "submit" : "wait", static_cast<uint64_t>(m_copy_fence_counter),
+			static_cast<uint64_t>(trace_begin), static_cast<uint64_t>(trace_end));
+	}
+#endif
 }
 
 bool GSDownloadTextureVK::Poll()

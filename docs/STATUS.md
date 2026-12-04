@@ -1,3 +1,11 @@
+## Retroid Tsukuba readback attribution (2026-12-04)
+
+The 2x rolling-start trace linked 12 of 21 submits in a 67 ms gap to
+synchronous Vulkan download flushes. Separately, an 8 KiB FIFO request
+spent 308 ms running on the GS thread before the download submit. The
+next measurement needs GS call stacks during FIFO preparation.
+[Readback trace evidence](journal/2026-12-04.md#retroid-tsukuba-readback-attribution)
+
 ## Retroid Tsukuba populated-cache restart (2026-12-04)
 
 With the populated cache, a fresh Retroid process loaded all saved

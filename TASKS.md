@@ -4147,3 +4147,10 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Acceptance:** Restart GT4-dev with its populated cache, repeat Mustang B-Spec at 2x, and attribute the remaining large presentation gaps with trace evidence.
 - **Result:** The 150 ms rolling-start shader hitch fell out of the measurement. The remaining 50 ms gap shows repeated GS submissions and sleeps, and the older mid-race hitch did not recur.
 - **Research summary:** [Retroid Tsukuba populated-cache restart](docs/journal/2026-12-04.md#retroid-tsukuba-populated-cache-restart).
+
+### TASK-237 — Retroid Tsukuba readback attribution (2026-12-04)
+
+- **Branch:** `task/237-retroid-readback-attribution`, stacked on TASK-236.
+- **Acceptance:** Attribute rolling-start submissions to guest FIFO and Vulkan download stages using a timestamped Android trace.
+- **Result:** The trace linked 12 of 21 submissions in a 67 ms display gap to forced readback submits. A separate 8 KiB FIFO request spent most of its time running on the GS thread before the submit.
+- **Research summary:** [Retroid Tsukuba readback attribution](docs/journal/2026-12-04.md#retroid-tsukuba-readback-attribution).

@@ -233,6 +233,12 @@ and splits shader-module work from the final pipeline call. Use a fresh
 absolute `[Folders] Cache` path in a separate GS overrides INI to
 inspect cold and warm starts without clearing the usual cache.
 
+Set `GT4_VULKAN_WAIT_TIMING=1` for the readback attribution trace.
+Under `GT4VulkanTiming`, `gs_fifo` records the guest request's frame,
+qword count and duration. `vk_readback` records whether the Vulkan
+download submitted a command buffer or waited for an existing fence.
+Both log monotonic nanosecond timestamps for Perfetto correlation.
+
 `GT4_VULKAN_WARM_SHADERC=1` additionally primes the compiler with a
 throwaway fragment shader at Vulkan startup. It leaves the game SPIR-V
 cache untouched. For a seed-only test, place the matching build's
