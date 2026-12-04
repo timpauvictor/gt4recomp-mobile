@@ -936,6 +936,16 @@ private:
 	bool CompileInterlacePipelines();
 	bool CompileMergePipelines();
 	bool CompilePostProcessingPipelines();
+	enum class DisplayFilter : u8
+	{
+		CAS,
+		SGSR,
+		FSR1,
+		Count
+	};
+	// An empty result means the optional filter has yet to be compiled.
+	std::array<std::optional<bool>, static_cast<size_t>(DisplayFilter::Count)> m_display_filter_ready = {};
+	bool EnsureDisplayFilter(DisplayFilter filter);
 	bool CompileCASPipelines();
 	bool CompileFSR1Pipelines();
 	bool CompileSGSRPipeline();

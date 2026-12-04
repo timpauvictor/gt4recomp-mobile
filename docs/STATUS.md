@@ -1,3 +1,24 @@
+## Retroid final 2x play build (2026-12-04)
+
+GT4-dev is installed on the Retroid with malisx2, GLSL 460 warm-up,
+the fast shader compiler mode and deferred unused filters. Replay
+Theater showed the existing dev replay after the in-place update.
+[APK, profile and verification](journal/2026-12-04.md#retroid-final-2x-play-build)
+
+## Retroid optional display-filter startup (2026-12-04)
+
+Cold Vulkan initialization fell from 1.91 s to 1.02 s when the
+Android opt-in deferred disabled CAS, SGSR and FSR1 pipelines.
+The selected-filter test follows the same normal compute path.
+[Cold-start measurements](journal/2026-12-04.md#retroid-optional-compute-filters)
+
+## Retroid eight-course SPIR-V seed (2026-12-04)
+
+The World Circuit training pass retained 313 game and 76 device
+SPIR-V entries for the standard shaderc mode. Fuji, Motegi West
+and Nordschleife completed B-Spec in the expanded cache.
+[Seed and repeat measurements](journal/2026-12-04.md#retroid-eight-course-spir-v-training)
+
 ## Retroid native pipeline cache (2026-12-04)
 
 One 36 ms Infineon FIFO queue wait spent 16 of 17 GS CPU samples

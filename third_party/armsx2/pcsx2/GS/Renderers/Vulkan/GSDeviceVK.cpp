@@ -3733,29 +3733,26 @@ bool GSDeviceVK::Create(GSVSyncMode vsync_mode, bool allow_present_throttle)
 		return false;
 	}
 
-	// CAS uses a compute pipeline; some Android drivers (older Adreno ES compilers — see the
-	// Adreno-650 CAS crash) reject it. Don't fail device init over it — disable CAS and carry on,
-	// mirroring how the GL backend gates CAS to desktop only.
-	if (!CompileCASPipelines())
-	{
-		Console.Warning("VK: CAS pipeline compilation failed - disabling CAS sharpening.");
-		m_features.cas_sharpening = false;
-	}
+	// Optional compute filters can be expensive to compile on a cold cache.
+	// Compile configured filters now. The Android lab may defer the rest
+	// until selection, at which point their feature result becomes known.
+	bool defer_unused_filters = false;
+#ifdef __ANDROID__
+	const char* const defer_filters = std::getenv("GT4_VULKAN_DEFER_UNUSED_FILTERS");
+	defer_unused_filters = defer_filters && defer_filters[0] == '1' && defer_filters[1] == '\0';
+#endif
+	if (defer_unused_filters)
+		INFO_LOG("VK: deferring unused display filter compute pipelines");
 
-	// Same non-fatal treatment as CAS above, and for the same reason: FSR1 is two more compute
-	// pipelines, so a driver that chokes on CAS's will likely choke on these too. Leaving
-	// Features().fsr1 false makes GSRenderer fall back to the plain bilinear present.
-	if (!CompileSGSRPipeline())
-	{
-		Console.Warning("VK: SGSR pipeline compilation failed - disabling SGSR upscaling.");
-		m_features.sgsr = false;
-	}
-
-	if (!CompileFSR1Pipelines())
-	{
-		Console.Warning("VK: FSR1 pipeline compilation failed - disabling FSR1 upscaling.");
-		m_features.fsr1 = false;
-	}
+	m_features.cas_sharpening = true;
+	m_features.sgsr = true;
+	m_features.fsr1 = true;
+	if (!defer_unused_filters || GSConfig.CASMode != GSCASMode::Disabled)
+		EnsureDisplayFilter(DisplayFilter::CAS);
+	if (!defer_unused_filters || GSConfig.Upscaler == GSUpscaler::SGSR || GSConfig.Upscaler == GSUpscaler::SGSREdge)
+		EnsureDisplayFilter(DisplayFilter::SGSR);
+	if (!defer_unused_filters || GSConfig.Upscaler == GSUpscaler::FSR1)
+		EnsureDisplayFilter(DisplayFilter::FSR1);
 
 	if (!CompileImGuiPipeline())
 		return false;
@@ -7429,6 +7426,41 @@ bool GSDeviceVK::CompilePostProcessingPipelines()
 	return true;
 }
 
+bool GSDeviceVK::EnsureDisplayFilter(DisplayFilter filter)
+{
+	const size_t index = static_cast<size_t>(filter);
+	std::optional<bool>& ready = m_display_filter_ready[index];
+	if (ready.has_value())
+		return *ready;
+
+	// Drivers may fail to create these optional compute pipelines. Keep
+	// the fallback and avoid retrying on every presented frame.
+	switch (filter)
+	{
+		case DisplayFilter::CAS:
+			ready = CompileCASPipelines();
+			m_features.cas_sharpening = *ready;
+			break;
+		case DisplayFilter::SGSR:
+			ready = CompileSGSRPipeline();
+			m_features.sgsr = *ready;
+			break;
+		case DisplayFilter::FSR1:
+			ready = CompileFSR1Pipelines();
+			m_features.fsr1 = *ready;
+			break;
+		default:
+			pxFailRel("Invalid display filter.");
+			return false;
+	}
+	if (!*ready)
+	{
+		constexpr std::array names = {"CAS", "SGSR", "FSR1"};
+		Console.Warning("VK: %s pipeline compilation failed, disabling the filter.", names[index]);
+	}
+	return *ready;
+}
+
 bool GSDeviceVK::CompileCASPipelines()
 {
 	VkDevice dev = m_device;
@@ -7470,7 +7502,6 @@ bool GSDeviceVK::CompileCASPipelines()
 			return false;
 	}
 
-	m_features.cas_sharpening = true;
 	return true;
 }
 
@@ -7518,7 +7549,6 @@ bool GSDeviceVK::CompileFSR1Pipelines()
 			return false;
 	}
 
-	m_features.fsr1 = true;
 	return true;
 }
 
@@ -7568,7 +7598,6 @@ bool GSDeviceVK::CompileSGSRPipeline()
 			return false;
 	}
 
-	m_features.sgsr = true;
 	return true;
 }
 
@@ -7786,6 +7815,9 @@ void GSDeviceVK::RenderBlankFrame()
 bool GSDeviceVK::DoCAS(
 	GSTexture* sTex, GSTexture* dTex, bool sharpen_only, const std::array<u32, NUM_CAS_CONSTANTS>& constants)
 {
+	if (!EnsureDisplayFilter(DisplayFilter::CAS))
+		return false;
+
 	g_perfmon.Put(GSPerfMon::TextureCopies, 1);
 
 	EndRenderPass();
@@ -7850,6 +7882,9 @@ bool GSDeviceVK::DoFSR1RCAS(GSTexture* sTex, GSTexture* dTex, const std::array<u
 bool GSDeviceVK::DoFSR1Pass(
 	GSTexture* sTex, GSTexture* dTex, bool easu_pass, const std::array<u32, NUM_FSR1_CONSTANTS>& constants)
 {
+	if (!EnsureDisplayFilter(DisplayFilter::FSR1))
+		return false;
+
 	g_perfmon.Put(GSPerfMon::TextureCopies, 1);
 
 	EndRenderPass();
@@ -7944,6 +7979,9 @@ bool GSDeviceVK::DoFSR1Pass(
 bool GSDeviceVK::DoSGSR(GSTexture* sTex, GSTexture* dTex, const std::array<u32, NUM_SGSR_CONSTANTS>& constants,
 	bool edge_direction)
 {
+	if (!EnsureDisplayFilter(DisplayFilter::SGSR))
+		return false;
+
 	g_perfmon.Put(GSPerfMon::TextureCopies, 1);
 
 	EndRenderPass();
