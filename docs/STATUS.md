@@ -1,3 +1,12 @@
+## Android shader cache across renderer rebuilds (2026-12-04)
+
+Bundled Android SPIR-V packs now follow the shader compiler archive's
+fingerprint. On the Retroid, a rebuilt renderer reused all 212 game
+SPIR-V entries and 76 device entries from its predecessor. The finished
+build still recorded its own pipeline selectors. Logged long shaderc
+builds fell from seven on initial training to one after the rebuild.
+[Device and pack evidence](journal/2026-12-04.md#android-shader-cache-across-renderer-rebuilds)
+
 ## Retroid FIFO CPU profile and readback kicks (2026-12-04)
 
 Shaderc was on the stack for about 59% of GS CPU samples before two slow

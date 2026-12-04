@@ -4161,3 +4161,10 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Acceptance:** Symbolize GS work ahead of both 8 KiB FIFO downloads and compare the existing proactive kick spacing against suppression.
 - **Result:** Shaderc accounted for about 59% of the cold pre-download GS samples. Suppressed proactive kicks produced no clear pacing improvement. The normal threshold remains eight.
 - **Research summary:** [Retroid FIFO CPU stack profile](docs/journal/2026-12-04.md#retroid-fifo-cpu-stack-profile).
+
+### TASK-239 — Preserve Android SPIR-V across renderer rebuilds (2026-12-04)
+
+- **Branch:** `task/239-android-shader-compiler-identity`, stacked on TASK-238.
+- **Acceptance:** Distinct GS renderer builds with an identical bundled shader compiler reuse exact-source SPIR-V, while keeping independent pipeline selector stamps.
+- **Result:** The second APK loaded 212 saved game and 76 device shaders from the first. The verified payloads were identical. The renderer-specific selector filenames differed.
+- **Research summary:** [Android shader cache across renderer rebuilds](docs/journal/2026-12-04.md#android-shader-cache-across-renderer-rebuilds).

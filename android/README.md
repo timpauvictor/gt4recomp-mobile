@@ -254,8 +254,11 @@ app-writable `[Folders] Cache` directory in the GS overrides INI. For each
 missing destination pack, GT4 validates the corresponding seed and writes
 the entries through its regular cache writer. Existing local packs take
 precedence, and the seed is read-only. The seed supplies SPIR-V and
-pipeline selectors. Vulkan builds pipelines on the device and manages
-its own driver cache blob.
+pipeline selectors. Bundled Android SPIR-V packs survive renderer-only
+rebuilds when the compiler archive and compile options match. Older packs
+use a different stamp and take one run to repopulate. Pipeline selectors
+retain their renderer-build identity. Vulkan builds pipelines on the device
+and manages its own driver cache blob.
 
 #### Lab renderer builds and correctness checks
 

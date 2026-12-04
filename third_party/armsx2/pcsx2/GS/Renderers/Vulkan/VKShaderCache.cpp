@@ -12,6 +12,10 @@
 #include "Config.h"
 #include "ShaderCacheVersion.h"
 
+#ifdef ARMSX2_HAS_SHADER_COMPILER_ID
+#include "gs_shader_compiler_id.h"
+#endif
+
 #include "common/Assertions.h"
 #include "common/Console.h"
 #include "common/DynamicLibrary.h"
@@ -264,8 +268,10 @@ static bool OpenShaderCompiler()
 /// entry, so a new build keeps SPIR-V it would compile identically; this covers the compiler itself.
 static std::string GetShaderCompilerIdentity()
 {
-#if defined(__ANDROID__) || defined(ARMSX2_LINK_SHADERC)
-	// The compiler is linked into this binary, so the binary stands for it.
+#if defined(ARMSX2_HAS_SHADER_COMPILER_ID)
+	return "linked-shaderc " ARMSX2_SHADER_COMPILER_ID;
+#elif defined(__ANDROID__) || defined(ARMSX2_LINK_SHADERC)
+	// Fall back to the binary identity when the linked compiler has no separate fingerprint.
 	return fmt::format("linked {} {}", BuildVersion::GitHash, GSCacheFile::GetBuildId());
 #else
 	if (!OpenShaderCompiler())
