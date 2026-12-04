@@ -545,8 +545,14 @@ std::shared_ptr<GSCacheFile::Pack> VKShaderCache::OpenGamePack(const std::string
 {
 	if (!m_writer.IsRunning())
 		return {};
-	std::shared_ptr<GSCacheFile::Pack> pack =
-		GSCacheFile::OpenPack(GSCacheFile::GetPackDirectory(EmuFolders::Cache, serial, crc), prefix, stem, kind, stamp);
+	std::string seed_dir;
+#if defined(__ANDROID__)
+	if (const char* seed = std::getenv("GT4_VULKAN_CACHE_SEED"); seed && Path::IsAbsolute(seed))
+		seed_dir = GSCacheFile::GetPackDirectory(seed, serial, crc);
+#endif
+	std::shared_ptr<GSCacheFile::Pack> pack = GSCacheFile::OpenPack(
+		GSCacheFile::GetPackDirectory(EmuFolders::Cache, serial, crc), prefix, stem, kind, stamp,
+		GSCacheFile::GetDefaultPackRamCap(), seed_dir);
 	m_writer.Add(pack);
 	return pack;
 }

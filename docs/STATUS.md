@@ -1,3 +1,11 @@
+## Writable Retroid shader cache seed (2026-12-04)
+
+GT4 imports compatible starter packs into an app-owned cache. At 2x on
+Laguna Seca it learned 171 new pipeline selectors during a 90-second run.
+After restarting, it loaded the expanded cache and scheduled all 208
+recorded pipelines. An unseen variant still took 130 ms on first use.
+[Import and restart evidence](journal/2026-12-04.md#writable-retroid-shader-cache-seed)
+
 ## Retroid replay shader seed (2026-12-04)
 
 A 260-second Laguna Seca run learned 215 pipeline selectors. A fresh

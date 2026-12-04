@@ -204,10 +204,15 @@ inspect cold and warm starts without clearing the usual cache.
 
 `GT4_VULKAN_WARM_SHADERC=1` additionally primes the compiler with a
 throwaway fragment shader at Vulkan startup. It leaves the game SPIR-V
-cache untouched. For a seed-only test, copy the exact-build
-`gs_packs/` into an empty isolated cache directory and keep the driver
-pipeline blob out. The startup log reports how many learned pipelines
-were built on that device.
+cache untouched. For a seed-only test, place the matching build's
+`gs_packs/` directory under an absolute seed root and set
+`GT4_VULKAN_CACHE_SEED=/absolute/seed-root` in `debug.env`. Use a separate,
+app-writable `[Folders] Cache` directory in the GS overrides INI. For each
+missing destination pack, GT4 validates the corresponding seed and writes
+the entries through its regular cache writer. Existing local packs take
+precedence, and the seed is read-only. The seed supplies SPIR-V and
+pipeline selectors. Vulkan builds pipelines on the device and manages
+its own driver cache blob.
 
 #### Lab renderer builds and correctness checks
 

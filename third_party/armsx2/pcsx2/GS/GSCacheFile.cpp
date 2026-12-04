@@ -408,9 +408,11 @@ namespace GSCacheFile
 		return k;
 	}
 
-	void Pack::Open(const std::string& path, Kind kind, const Stamp& stamp, u64 ram_cap)
+	void Pack::Open(const std::string& path, Kind kind, const Stamp& stamp, u64 ram_cap,
+		const std::string& seed_path)
 	{
 		Close();
+		Pack seed;
 		{
 			std::unique_lock io(m_io_mutex);
 			std::unique_lock lock(m_mutex);
@@ -418,7 +420,28 @@ namespace GSCacheFile
 			m_kind = kind;
 			m_stamp = stamp.GetDigest();
 			m_ram_cap = ram_cap;
-			Load();
+			Load(m_path, true);
+			if (m_load_info.result == ReadResult::Missing && !seed_path.empty() &&
+				seed_path != m_path && !FileSystem::FileExists(m_path.c_str()))
+			{
+				// Validate the seed with the normal pack reader, retaining first-use order.
+				seed.m_kind = m_kind;
+				seed.m_stamp = m_stamp;
+				seed.m_ram_cap = m_ram_cap;
+				seed.Load(seed_path, false);
+				if (seed.m_load_info.result == ReadResult::Ok && !seed.m_partial && !seed.m_torn)
+				{
+					m_entries.swap(seed.m_entries);
+					m_next_seq = seed.m_next_seq;
+					m_ram_bytes = seed.m_ram_bytes;
+					for (auto& [key, entry] : m_entries)
+					{
+						entry.written_gen = 0;
+						entry.disk_bytes = 0;
+					}
+					Console.WriteLn("GS cache: seeded %zu entries for writable pack '%s'", m_entries.size(), m_path.c_str());
+				}
+			}
 			m_open = true;
 		}
 		std::unique_lock reg(s_registry_mutex);
@@ -446,12 +469,12 @@ namespace GSCacheFile
 		m_write_failed = false;
 	}
 
-	void Pack::Load()
+	void Pack::Load(const std::string& path, bool mark_used)
 	{
 		const Common::Timer::Value start = Common::Timer::GetCurrentValue();
 		m_load_info = {};
 
-		std::FILE* fp = FileSystem::OpenCFile(m_path.c_str(), "rb");
+		std::FILE* fp = FileSystem::OpenCFile(path.c_str(), "rb");
 		if (!fp)
 		{
 			m_load_info.result = ReadResult::Missing;
@@ -472,7 +495,7 @@ namespace GSCacheFile
 			std::fclose(fp);
 			m_load_info.result = res;
 			m_replace = true;
-			Console.WriteLn("GS cache: not using '%s': %s", m_path.c_str(), ReadResultString(res));
+			Console.WriteLn("GS cache: not using '%s': %s", path.c_str(), ReadResultString(res));
 			return;
 		}
 
@@ -554,13 +577,14 @@ namespace GSCacheFile
 			// Written whole when it can be, which cuts the tail without truncating (a host file
 			// system cannot); a pack only partly in RAM is cut in place instead.
 			m_replace = !m_partial;
-			Console.Warning("GS cache: '%s' ends in %llu damaged or incomplete bytes; cutting them off", m_path.c_str(),
+			Console.Warning("GS cache: '%s' ends in %llu damaged or incomplete bytes", path.c_str(),
 				static_cast<unsigned long long>(m_load_info.torn_bytes));
 		}
 		Console.WriteLn("GS cache: read %zu entries (%llu KB) from '%s' in %.1f ms%s", m_entries.size(),
-			static_cast<unsigned long long>(file_size / 1024), m_path.c_str(), static_cast<double>(m_load_info.ns) / 1e6,
+			static_cast<unsigned long long>(file_size / 1024), path.c_str(), static_cast<double>(m_load_info.ns) / 1e6,
 			m_partial ? ", stopped at the RAM cap" : "");
-		MarkUsed(m_path);
+		if (mark_used)
+			MarkUsed(path);
 	}
 
 	bool Pack::IsOpen() const
@@ -900,13 +924,15 @@ namespace GSCacheFile
 	}
 
 	std::shared_ptr<Pack> OpenPack(const std::string& dir, std::string_view prefix, const std::string& stem, Kind kind,
-		const Stamp& stamp, u64 ram_cap)
+		const Stamp& stamp, u64 ram_cap, const std::string& seed_dir)
 	{
 		static constexpr u32 KEEP_IDENTITIES = 3;
 		if (FileSystem::EnsureDirectoryExists(dir.c_str(), true))
 			PruneOtherIdentities(dir, prefix, stem, KEEP_IDENTITIES);
 		std::shared_ptr<Pack> pack = std::make_shared<Pack>();
-		pack->Open(Path::Combine(dir, stem + ".pack"), kind, stamp, ram_cap);
+		const std::string name = stem + ".pack";
+		pack->Open(Path::Combine(dir, name), kind, stamp, ram_cap,
+			seed_dir.empty() ? std::string() : Path::Combine(seed_dir, name));
 		return pack;
 	}
 
