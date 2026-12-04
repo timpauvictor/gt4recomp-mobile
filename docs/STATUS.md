@@ -1,3 +1,12 @@
+## Retroid Tsukuba populated-cache restart (2026-12-04)
+
+With the populated cache, a fresh Retroid process loaded all saved
+SPIR-V and built 373 recent pipelines in 16.5 ms. The worst rolling-start
+presentation gap fell from 150 to 50 ms. The remaining gap contained
+28 Vulkan submissions and repeated GS sleep and wake cycles. Neither
+automated run reproduced the earlier mid-race hitch.
+[Timing and trace evidence](journal/2026-12-04.md#retroid-tsukuba-populated-cache-restart)
+
 ## Retroid World Circuits B-Spec runner (2026-12-04)
 
 The Android lab runner accepts the eight World Circuits visible on the

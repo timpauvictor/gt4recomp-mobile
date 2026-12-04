@@ -4140,3 +4140,10 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Acceptance:** Identify all eight selectable World Circuits on the Retroid, automate Ford Mustang GT '05 B-Spec navigation and collect presentation timing through Results.
 - **Result:** Tsukuba completed unattended at 2x on GT4-dev. The analyzer accepted 9,863 captured presentations. All eight course thumbnails were verified offline.
 - **Usage:** [Retroid B-Spec World Circuits](android/README.md#retroid-b-spec-world-circuits).
+
+### TASK-236 — Retroid Tsukuba populated-cache restart (2026-12-04)
+
+- **Branch:** `task/236-retroid-populated-restart`, stacked on TASK-235.
+- **Acceptance:** Restart GT4-dev with its populated cache, repeat Mustang B-Spec at 2x, and attribute the remaining large presentation gaps with trace evidence.
+- **Result:** The 150 ms rolling-start shader hitch fell out of the measurement. The remaining 50 ms gap shows repeated GS submissions and sleeps, and the older mid-race hitch did not recur.
+- **Research summary:** [Retroid Tsukuba populated-cache restart](docs/journal/2026-12-04.md#retroid-tsukuba-populated-cache-restart).
