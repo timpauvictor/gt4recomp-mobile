@@ -4255,3 +4255,10 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Acceptance:** Skip startup shader work for disabled filters, preserve configured filters, and leave the candidate opt-in.
 - **Result:** Two matching cold-cache controls initialized Vulkan in about 1.91 s. Two deferred runs initialized in about 1.02 s with only the required spin compute shader compiled. Individual CAS, SGSR and FSR1 boots compiled their configured modules and reached the title.
 - **Research summary:** [Retroid optional compute filters](docs/journal/2026-12-04.md#retroid-optional-compute-filters).
+
+### TASK-257 — Install and verify the Retroid play build (2026-12-04)
+
+- **Branch:** `task/254-retroid-final-play`.
+- **Acceptance:** Install the signed combined build over GT4-dev, verify 2x malisx2 and its matching fast shader seed, and confirm the existing replay is visible.
+- **Result:** The final APK verified on device and was left in Replay Theater with the existing GT4-dev replay available.
+- **Research summary:** [Retroid final 2x play build](docs/journal/2026-12-04.md#retroid-final-2x-play-build).

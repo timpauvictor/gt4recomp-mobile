@@ -1,3 +1,10 @@
+## Retroid final 2x play build (2026-12-04)
+
+GT4-dev is installed on the Retroid with malisx2, GLSL 460 warm-up,
+the fast shader compiler mode and deferred unused filters. Replay
+Theater showed the existing dev replay after the in-place update.
+[APK, profile and verification](journal/2026-12-04.md#retroid-final-2x-play-build)
+
 ## Retroid optional display-filter startup (2026-12-04)
 
 Cold Vulkan initialization fell from 1.91 s to 1.02 s when the
