@@ -4269,3 +4269,9 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **Acceptance:** Measure a World Circuit driving window without shader misses and distinguish readback overlap on long and regular presentation intervals.
 - **Result:** Motegi West showed 441 forced Vulkan downloads and 19 long gaps in 23 seconds. The downloads overlapped 17 long gaps and 564 of 1,342 regular intervals.
 - **Research summary:** [Motegi West measurements](docs/journal/2026-12-04.md#retroid-eight-course-spir-v-training).
+
+### TASK-259 — Research larger Retroid 2x performance changes (2026-12-04)
+
+- **Branch:** `task/259-retroid-readback-research`.
+- **Result:** Recounted Motegi readbacks and proactive submits, traced the 2x download path, and ranked four changes with experiment and fidelity gates.
+- **Research summary:** [Retroid 2x larger-change research](docs/journal/2026-12-04.md#retroid-2x-larger-change-research).

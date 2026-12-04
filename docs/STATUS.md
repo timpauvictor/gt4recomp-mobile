@@ -1,3 +1,10 @@
+## Retroid 2x larger-change research (2026-12-04)
+
+Motegi West logged 441 forced downloads and 1,143 proactive kicks in
+23 seconds. The next experiment identifies which transfers are flare
+visibility tables and tests whether the consumer can stay on the GPU.
+[Ranked candidates and checks](journal/2026-12-04.md#retroid-2x-larger-change-research)
+
 ## Retroid final 2x play build (2026-12-04)
 
 GT4-dev is installed on the Retroid with malisx2, GLSL 460 warm-up,
