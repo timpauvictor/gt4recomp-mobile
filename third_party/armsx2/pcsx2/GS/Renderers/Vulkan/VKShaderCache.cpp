@@ -5,12 +5,17 @@
 #include "GS/GSShaderCompileIndicator.h"
 #include "GS/GS.h"
 #include "GS/Renderers/Vulkan/GSDeviceVK.h"
+#include "GS/Renderers/Vulkan/GSVulkanWaitTiming.h"
 #include "GS/Renderers/Vulkan/VKBuilders.h"
 #include "GS/Renderers/Vulkan/VKShaderCache.h"
 
 #include "BuildVersion.h"
 #include "Config.h"
 #include "ShaderCacheVersion.h"
+
+#ifdef ARMSX2_HAS_SHADER_COMPILER_ID
+#include "gs_shader_compiler_id.h"
+#endif
 
 #include "common/Assertions.h"
 #include "common/Console.h"
@@ -22,6 +27,7 @@
 #include "fmt/format.h"
 #include "shaderc/shaderc.h"
 
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <utility>
@@ -263,8 +269,10 @@ static bool OpenShaderCompiler()
 /// entry, so a new build keeps SPIR-V it would compile identically; this covers the compiler itself.
 static std::string GetShaderCompilerIdentity()
 {
-#if defined(__ANDROID__) || defined(ARMSX2_LINK_SHADERC)
-	// The compiler is linked into this binary, so the binary stands for it.
+#if defined(ARMSX2_HAS_SHADER_COMPILER_ID)
+	return "linked-shaderc " ARMSX2_SHADER_COMPILER_ID;
+#elif defined(__ANDROID__) || defined(ARMSX2_LINK_SHADERC)
+	// Fall back to the binary identity when the linked compiler has no separate fingerprint.
 	return fmt::format("linked {} {}", BuildVersion::GitHash, GSCacheFile::GetBuildId());
 #else
 	if (!OpenShaderCompiler())
@@ -327,11 +335,30 @@ static const char* compilation_status_to_string(shaderc_compilation_status statu
 	return "unknown_error";
 }
 
+static shaderc_optimization_level GetShaderOptimizationLevel(bool debug)
+{
+	if (debug)
+		return shaderc_optimization_level_zero;
+#ifdef __ANDROID__
+	static const bool skip_optimization = [] {
+		const char* value = std::getenv("GT4_VULKAN_SHADERC_NO_OPTIMIZE");
+		return value && value[0] == '1' && value[1] == '\0';
+	}();
+	if (skip_optimization)
+		return shaderc_optimization_level_zero;
+#endif
+	return shaderc_optimization_level_performance;
+}
+
 std::optional<VKShaderCache::SPIRVCodeVector> VKShaderCache::CompileShaderToSPV(u32 stage, std::string_view source, bool debug)
 {
 	std::optional<VKShaderCache::SPIRVCodeVector> ret;
+	const char* const trace = std::getenv("GT4_VULKAN_TFX_HITCH_TRACE");
+	const bool trace_hitch = trace && trace[0] == '1' && trace[1] == '\0';
+	const auto start = trace_hitch ? Common::Timer::GetCurrentValue() : 0;
 	if (!OpenShaderCompiler())
 		return ret;
+	const auto opened = trace_hitch ? Common::Timer::GetCurrentValue() : 0;
 
 	const GSShaderCompileIndicator::CompileTimer compile_timer;
 	const GSCompileStats::ScopedTimer stats_timer(GSCompileStats::SpirvCompileNs);
@@ -349,12 +376,22 @@ std::optional<VKShaderCache::SPIRVCodeVector> VKShaderCache::CompileShaderToSPV(
 	if (debug)
 		dyn_shaderc::shaderc_compile_options_set_generate_debug_info(options);
 #endif
-	dyn_shaderc::shaderc_compile_options_set_optimization_level(
-		options, debug ? shaderc_optimization_level_zero : shaderc_optimization_level_performance);
+	dyn_shaderc::shaderc_compile_options_set_optimization_level(options, GetShaderOptimizationLevel(debug));
 
 	const shaderc_compilation_result_t result = dyn_shaderc::shaderc_compile_into_spv(
 		dyn_shaderc::s_compiler, source.data(), source.length(), static_cast<shaderc_shader_kind>(stage), "source",
 		"main", options);
+	if (trace_hitch)
+	{
+		const auto finished = Common::Timer::GetCurrentValue();
+		const double total_ms = Common::Timer::ConvertValueToMilliseconds(finished - start);
+		if (total_ms >= 20.0)
+		{
+			INFO_LOG("Shaderc hitch: stage={} source={} bytes open={:.2f}ms compile={:.2f}ms",
+				stage, source.size(), Common::Timer::ConvertValueToMilliseconds(opened - start),
+				Common::Timer::ConvertValueToMilliseconds(finished - opened));
+		}
+	}
 
 	shaderc_compilation_status status = shaderc_compilation_status_null_result_object;
 	if (!result || (status = dyn_shaderc::shaderc_result_get_compilation_status(result)) != shaderc_compilation_status_success)
@@ -414,7 +451,8 @@ GSCacheFile::Stamp VKShaderCache::GetSPIRVStamp(bool debug)
 	stamp.Add("shader_cache_version", SHADER_CACHE_VERSION);
 	stamp.Add("compiler", GetShaderCompilerIdentity());
 	stamp.Add("target", "vulkan1.0");
-	stamp.Add("optimization", debug ? "zero" : "performance");
+	stamp.Add("optimization",
+		GetShaderOptimizationLevel(debug) == shaderc_optimization_level_zero ? "zero" : "performance");
 #ifdef SHADERC_PCSX2_CUSTOM
 	// Debug info is non-semantic only when the device has the extension.
 	stamp.Add("debug_info", debug ? (GSDeviceVK::GetInstance()->GetOptionalExtensions().vk_khr_shader_non_semantic_info ?
@@ -448,12 +486,32 @@ GSCacheFile::Stamp VKShaderCache::GetPipelineCacheStamp(bool debug)
 	stamp.Add("driver_name", drv.driverName);
 	stamp.Add("driver_info", drv.driverInfo);
 	stamp.Add("debug", debug ? 1 : 0);
+	if (!debug && GetShaderOptimizationLevel(debug) == shaderc_optimization_level_zero)
+		stamp.Add("optimization", "zero");
 	return stamp;
 }
 
 void VKShaderCache::Open()
 {
 	m_device = GSDeviceVK::GetInstance()->GetDevice();
+#if defined(__ANDROID__)
+	if (GSVulkanWaitTiming::Enabled())
+		__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming", "vk_spirv_trace enabled");
+
+	const char* const warm = std::getenv("GT4_VULKAN_WARM_SHADERC");
+	if (warm && warm[0] == '1' && warm[1] == '\0')
+	{
+		// Glslang initializes built-in tables per GLSL version. Use the same
+		// directive as TFX so startup primes the compiler used once racing.
+		// The throwaway result stays outside the cache.
+		std::string source(GLSL_VERSION_DIRECTIVE);
+		source += "layout(location=0) out vec4 color;\nvoid main() { color = vec4(1.0); }\n";
+		const Common::Timer timer;
+		const auto spv = CompileShaderToSPV(shaderc_fragment_shader, source, false);
+		INFO_LOG("Vulkan: shaderc warm-up {} in {:.2f} ms",
+			spv ? "completed" : "failed", timer.GetTimeMilliseconds());
+	}
+#endif
 	if (GSConfig.DisableShaderCache)
 	{
 		CreateNewPipelineCache();
@@ -516,8 +574,14 @@ std::shared_ptr<GSCacheFile::Pack> VKShaderCache::OpenGamePack(const std::string
 {
 	if (!m_writer.IsRunning())
 		return {};
-	std::shared_ptr<GSCacheFile::Pack> pack =
-		GSCacheFile::OpenPack(GSCacheFile::GetPackDirectory(EmuFolders::Cache, serial, crc), prefix, stem, kind, stamp);
+	std::string seed_dir;
+#if defined(__ANDROID__)
+	if (const char* seed = std::getenv("GT4_VULKAN_CACHE_SEED"); seed && Path::IsAbsolute(seed))
+		seed_dir = GSCacheFile::GetPackDirectory(seed, serial, crc);
+#endif
+	std::shared_ptr<GSCacheFile::Pack> pack = GSCacheFile::OpenPack(
+		GSCacheFile::GetPackDirectory(EmuFolders::Cache, serial, crc), prefix, stem, kind, stamp,
+		GSCacheFile::GetDefaultPackRamCap(), seed_dir);
 	m_writer.Add(pack);
 	return pack;
 }
@@ -720,7 +784,20 @@ std::optional<VKShaderCache::SPIRVCodeVector> VKShaderCache::GetShaderSPV(u32 ty
 		Console.Error("Vulkan: cached SPIR-V is not SPIR-V, recompiling");
 	}
 
+#ifdef __ANDROID__
+	const u64 compile_begin = GSVulkanWaitTiming::Enabled() ? GSVulkanWaitTiming::MonotonicNanoseconds() : 0;
+#endif
 	std::optional<SPIRVCodeVector> spv = CompileShaderToSPV(type, shader_code, GSConfig.UseDebugDevice);
+#ifdef __ANDROID__
+	if (compile_begin != 0)
+	{
+		const u64 compile_end = GSVulkanWaitTiming::MonotonicNanoseconds();
+		__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
+			"vk_spirv_compile stage=%u source_bytes=%u source_hash=%s begin_ns=%" PRIu64 " end_ns=%" PRIu64 " success=%d",
+			type, length, digest.ToHex().c_str(), static_cast<uint64_t>(compile_begin),
+			static_cast<uint64_t>(compile_end), static_cast<int>(spv.has_value()));
+	}
+#endif
 	if (GSCacheFile::Pack* pack = game ? game.get() : device.get(); spv.has_value() && pack)
 		pack->Put(SPIRV_TYPE, key, sizeof(key), spv->data(), spv->size() * sizeof(SPIRVCodeType), 0, false);
 	return spv;

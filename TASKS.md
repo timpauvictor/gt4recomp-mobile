@@ -3951,3 +3951,286 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 - **State:** Implemented on `task/202-android-replay-harness`. Three automated cold starts passed on the Retroid at 2x, plus missing-device and open-session checks.
 - **Acceptance:** Launch the installed Android APK through ADB, open Replay Theater, start the first saved replay, and verify that playback advances. Keep the current 2x settings. Stop cleanly when a device is missing or a game session is open.
 - **Evidence:** See the [Retroid journal](docs/journal/2026-11-29.md).
+
+### TASK-203 — Retroid single-copy GIF queue (2026-11-29)
+
+- **State:** Candidate built on `task/203-retroid-gif-single-copy`. Host queue fixture passed. On-device comparison pending.
+- **Acceptance:** Preserve the GIF record bytes and order. Compare the same Retroid replay at 2x against the marked dev baseline, with graphics and power settings fixed.
+
+### TASK-204 — Retroid development APK replay capture (2026-11-29)
+
+- **State:** Implemented on `task/204-dev-replay-capture`.
+- **Acceptance:** Select the known replay in the separately installed dev APK. Verify playback and collect fresh F7/F8 data and optional Android presentation timestamps. Keep retail smoke mode available.
+
+### TASK-205 — Retroid replay telemetry and NAS retention (2026-11-29)
+
+- **State:** Implemented on `task/205-retroid-telemetry` and exercised on the Retroid. The final integration runs from android/tools/start_replay_timed.py.
+- **Acceptance:** Collect timed replay and device performance evidence, keep ten finalized runs locally, verify older archives on the devserver share, and provide bounded analysis of live and archived evidence.
+
+### TASK-206 — Retroid graphics queue timing (2026-11-29)
+
+- **Branch:** `task/206-retroid-gs-drain`, based on the TASK-203 single-copy renderer.
+- **Acceptance:** Reproduce the GT4-dev replay at 2× Vulkan and separate GIF packet preparation and enqueue overhead from queue-capacity, VSync, and readback waits. Keep the producer/consumer behavior and renderer settings fixed.
+- **State:** Opt-in diagnostics verified in host and Retroid queue fixtures and a 20-second 2x Vulkan replay.
+
+### TASK-207 — Retroid Vulkan wait timing (2026-11-29)
+
+- **Branch:** `task/207-retroid-vulkan-waits`, based on TASK-206.
+- **Acceptance:** Trace Vulkan waits during a 60-second GT4-dev replay at 2x Vulkan and compare the timestamps with SurfaceFlinger presentation intervals. Keep Vulkan call arguments and behavior fixed.
+- **State:** Verified on device with a 60-second 2x Vulkan replay, local and archive analysis fixtures, and Android renderer build.
+
+### TASK-208 — Retroid Perfetto scheduling and buffer delivery (2026-11-29)
+
+- **Branch:** `task/208-retroid-perfetto-analysis`, based on TASK-207.
+- **Result:** Compared runnable time and Android buffer delivery over the 11.68-second scheduling window recovered from the 60-second recording. Documented the trace coverage and limits. Full frame-level readiness and latch timing is the next experiment.
+
+### TASK-209 — Retroid buffer readiness, latch and present (2026-11-29)
+
+- **Branch:** `task/209-retroid-frame-delivery`, based on TASK-208.
+- **Acceptance:** Keep the 2x Vulkan dev replay and renderer settings fixed. Capture complete scheduler and SurfaceFlinger frame events, match layer events to actual scanout, and identify which delivery stage explains the longer gaps.
+- **Result:** Full capture verified. Queue cadence dominated all 177 consecutive linked long presentation intervals.
+
+### TASK-210 — Retroid graphics frames-in-flight A/B (2026-11-29)
+
+- **Branch:** `task/210-retroid-flight-depth`, based on TASK-209.
+- **Acceptance:** Compare the existing two-frame transport limit with an opt-in three-frame limit in the same 2x Vulkan APK. Check replay pacing, audio underruns, game speed, and queue-to-present time. Keep two as the fallback.
+- **Result:** Device A/B completed. Display p95 was 33.32 ms in both runs; retain two as the default.
+
+### TASK-211 — Locate the Retroid's uneven Android frame handoff (2026-11-29)
+
+- **Branch:** `task/211-retroid-handoff-timing`, based on TASK-210.
+- **Acceptance:** Identify measured graphics and Vulkan contributors before Android buffer delivery. Contrast replay runs with and without the tracing and periodic telemetry to bound observer overhead.
+- **Result:** Device comparison identifies the periodic ADB sampler as the largest capture cost and reproduces Vulkan pre-enqueue delays with the sampler off.
+
+### TASK-212 — Identify Retroid Vulkan wake dependencies (2026-11-29)
+
+- **Branch:** `task/212-retroid-fence-waits`, based on TASK-211.
+- **Result:** A second no-sampler replay reproduced the Mali worker wake during present and game-process Binder wakes during acquire. The Perfetto producer failed to enable the three requested DMA fence events.
+
+### TASK-213 — Retroid per-frame Vulkan GPU timestamps (2026-11-29)
+
+- **Branch:** `task/213-retroid-gpu-frame-timing`, based on TASK-212.
+- **Acceptance:** Collect nonblocking GPU query results grouped by frame and correlate with host present and Android handoff at 2x Vulkan.
+- **Result:** Device run matched 3,441 complete GPU frame groups. Long pre-enqueue waits were concentrated on frames with long GPU query spans.
+
+### TASK-214 — Retroid Vulkan GPU stage timings (2026-11-29)
+
+- **Branch:** `task/214-retroid-gpu-pass-timing`, based on TASK-213.
+- **Acceptance:** Break the GPU timestamp span down by rendering stage for the Laguna Seca replay at 2x Vulkan. Validate complete frame groups and identify the largest measured stage on frames over the 60 Hz GPU budget.
+- **Result:** Device replay matched 3,450 complete stage partitions. Scene/default accounted for 95.07% of measured GPU time over budget and 91.39% in the subset without skipped copies.
+
+### TASK-215 — Retroid Vulkan scene operation timings (2026-11-29)
+
+- **Branch:** `task/215-retroid-scene-timing`, based on TASK-214.
+- **Acceptance:** Sample ordinary hardware draws, feedback draws, and selected render-target operations at 2x Vulkan and estimate their contributions on over-budget frames.
+- **Result:** Completed device sampling. In-pass draw brackets account for only a small fraction of the enclosing stage; follow up with timestamp endpoints outside each physical pass.
+
+### TASK-216 — Retroid whole Vulkan render-pass timing (2026-11-29)
+
+- **Branch:** `task/216-retroid-whole-renderpass-timing`, based on TASK-215.
+- **Acceptance:** Sample GPU timestamps outside complete Vulkan render passes at 2x and compare ordinary-only, feedback-only, mixed, and utility passes.
+- **Result:** Whole-pass capture measured 9.00 ms feedback-only and 7.95 ms ordinary-only per over-budget frame. Device capture and analyzer checks passed.
+
+### TASK-217 — Retroid feedback pass boundaries and replay helpers (2026-11-29)
+
+- **Branch:** `task/217-retroid-pass-traffic`, based on TASK-216.
+- **Result:** Sampled pass metadata identifies same-attachment feedback mode changes as the dominant closing reason for expensive passes. Added reusable capture and analysis commands.
+
+### TASK-218 — Verify Retroid Vulkan feedback carry eligibility (2026-11-29)
+
+- **Branch:** `task/218-retroid-feedback-eligibility`, based on TASK-217.
+- **Acceptance:** Verify the device capabilities and existing carry policy before building a same-target carry candidate.
+- **Result:** Stock Mali-G77 Vulkan lacks both ordered framebuffer fetch and a dedicated feedback-loop layout. The existing gate excludes this path. The next experiment is to measure one-barrier and split-draw feedback workloads on the current path.
+
+### TASK-219 — Retroid Vulkan feedback barrier workload (2026-11-29)
+
+- **Branch:** `task/219-retroid-feedback-barriers`, based on TASK-218.
+- **Acceptance:** Collect and compare sampled barrier and split-draw workloads across GPU timing cohorts for the 2x Laguna Seca replay.
+- **Result:** The 60-second device capture joined 3,414 frames. Over-budget frames averaged an estimated 299 color feedback barriers and 272 full-barrier subdraws per frame, with 4.16 ms inside passes containing splits. Renderer behavior is unchanged.
+
+### TASK-220 — Retroid Vulkan split draw states (2026-11-29)
+
+- **Branch:** `task/220-retroid-split-draw-states`, based on TASK-219.
+- **Acceptance:** Attribute sampled split subdraws by blend state, GS primitive class and preliminary overlap on the 2x replay.
+- **Result:** The 2x replay attributed 64.2% of over-budget feedback extra subdraws to triangles using destination alpha for testing and blending. No overlap-safe batching change was established by this capture.
+
+### TASK-221 — Retroid dominant triangle overlap bounds (2026-11-29)
+
+- **Branch:** `task/221-retroid-triangle-bounds`, based on TASK-220.
+- **Acceptance:** Count cohort-level aggregate intersections, constituent-disjoint intersections and capped cases in the 2x replay without changing batching.
+- **Result:** The 2x replay joined 3,386 frames. In the over-budget cohort, 11.56% of sampled dominant triangle splits (1,551 of 13,415) were disjoint at the existing boundaries, with none capped. Batching stayed unchanged.
+
+### TASK-222 — Retroid ordinary render-pass states (2026-11-29)
+
+- **Branch:** `task/222-retroid-ordinary-pass-states`, based on TASK-221.
+- **Acceptance:** Attribute ordinary draw states, input indices, and whole-pass time by GPU cohort and close reason in the 2x replay.
+- **Result:** On 3,403 joined 2x replay frames, ordinary passes closed by a same-target feedback change account for 2.05 ms of the 2.21 ms ordinary-pass increase on over-budget frames. Draw-state counts and timing point to more passes, with no single measured shader cost isolated.
+
+### TASK-223 — Retroid GS dump capture for frame parity (2026-11-29)
+
+- **Branch:** `task/223-retroid-gs-parity-capture`, based on TASK-222.
+- **Acceptance:** Trigger a bounded on-device GS dump during the 2x replay and verify the bundle is usable as fixed-input evidence for a subsequent matching-frame renderer comparison.
+- **Result:** Verified a live 2x Laguna Seca GS dump with frozen state and 34 VSync packets. Same-input Android replay and pixel comparison remain open.
+
+### TASK-224 — Retroid GS dump playback baseline (2026-11-29)
+
+- **Branch:** `task/224-retroid-gs-parity-replay`, based on TASK-223.
+- **Acceptance:** Render the same 2x GS dump on the Retroid in two fresh baseline sessions and compare packet indices, dimensions, and hashes for every frame.
+- **Result:** All 34 frames matched across two fresh Mali-G77 Vulkan sessions. The parser rejects incomplete or mismatched runs. The batching candidate remains untested.
+
+### TASK-225 — Retroid guarded triangle batching (2026-11-29)
+
+- **Branch:** `task/225-retroid-triangle-batching`, based on TASK-224.
+- **Acceptance:** Confirm an actual merged Vulkan draw, compare all 34 fixed-input frame hashes, and check live 2x replay pacing with telemetry and GPU probes off.
+- **Result:** A merged Vulkan draw dispatched and all 34 fixed-input pixel hashes matched. Live 2x A/B/A measured 58.61/58.69/58.68 VBlanks/s with no established pacing gain. The switch remains off by default.
+
+### TASK-226 — Retroid individual display gap attribution (2026-11-29)
+
+- **Branch:** `task/226-retroid-display-gap-attribution`, based on TASK-225.
+- **Acceptance:** Link the worst 2x display gaps to exact buffer stages and report GPU handoff context with the strength of each association.
+- **Result:** Exact SurfaceFlinger joins cover three 2x traces, and the opt-in Vulkan present-ID probe linked all 1,171 displayed frames and 27 long gaps in a live smoke test. Absolute GPU completion and the exact latch deadline are still unknown.
+
+### TASK-227 — Retroid acquire and calibrated GPU completion (2026-11-29)
+
+- **Branch:** `task/227-retroid-gpu-completion`, based on TASK-226.
+- **Acceptance:** Link actual image acquire, final submit, calibrated GPU completion and Android presentation per frame in a 2x replay.
+- **Result:** Exact linkage for all 3,432 displays and calibrated GPU completion for 145 of 147 long gaps. Paired cadence indicates increased submit spacing and GPU completion delay, with short acquire calls on slow frames.
+
+### TASK-228 — Retroid renderer CPU stack profile (2026-11-29)
+
+- **Branch:** `task/228-retroid-renderer-stack-profile`, based on TASK-227.
+- **Acceptance:** Sample renderer CPU stacks on the 2x replay and compare exact acquire-to-submit windows for regular and long gaps.
+- **Result:** 2,582 samples joined across 2,942 windows. The renderer library contributed most extra samples per slow interval. Packed triangle-strip vertex processing was the largest named increase.
+
+### TASK-229 — Retroid packed triangle-strip self-copy (2026-11-29)
+
+- **Branch:** `task/229-retroid-vertex-self-copy`, based on TASK-228.
+- **Acceptance:** Check ARM64 vertex state and fixed-frame parity, then compare probe-free 2x pacing in an A/B/A.
+- **Result:** All 2,304 kernel cases and 34 pixel hashes matched. Live long display gaps were 91, 78 and 81, with no established repeatable improvement. The switch remains off by default.
+- **Research summary:** [Retroid 2x performance findings](docs/journal/2026-11-29.md#retroid-2x-performance-findings).
+
+### TASK-230 — Retroid thread placement A/B (2026-11-29)
+
+- **Branch:** `task/230-retroid-thread-placement`, based on TASK-229.
+- **Acceptance:** Find where the emulation core's "CPU Thread" runs on the Retroid, then test whether keeping it (and the game's `gt4-vu1` worker) on the performance cores improves probe-free 2x pacing.
+- **Result:** The CPU Thread ran about 86% on the Cortex-A55 cores in the baseline trace, and the boot-time pin does not hold. Pinning it, alone or with `gt4-vu1`, moved it to the big cores but did not improve pacing; the pinned runs had more long display gaps. Both switches stay off by default.
+- **Research summary:** [Retroid thread placement](docs/journal/2026-11-29.md#retroid-thread-placement).
+
+### TASK-231 — Retroid malisx2 Vulkan bring-up (2026-12-04)
+
+- **Branch:** `task/231-retroid-malisx2-loader`, stacked on TASK-230.
+- **Acceptance:** Load malisx2 in GT4-dev on the Retroid without replacing the system Vulkan driver, and verify replay presentation at 2x.
+- **Result:** Device and GPU readback smoke tests passed. GT4-dev identified malisx2 in the Vulkan renderer and presented the Laguna Seca replay at 2x. In 60-second tests, in-tile fetch cut long gaps to 5 versus 84 and 86 on stock and 78 on the same driver with barrier fallback. Sampled visual differences were accepted for the performance experiment.
+- **Research summary:** [Retroid malisx2 driver bring-up](docs/journal/2026-12-04.md#retroid-malisx2-driver-bring-up).
+
+### TASK-232 — Retroid TFX hitch diagnosis (2026-12-04)
+
+- **Branch:** `task/232-retroid-tfx-hitch`, stacked on TASK-231.
+- **Acceptance:** Attribute synchronous TFX stalls to shader-module work or the final driver pipeline call and check whether the offending selectors survive a restart.
+- **Result:** The slow builds spent 130–136 ms in shader-module work and under 3 ms in pipeline creation. Both known selectors cleared the measured window after being learned. An uncached variant stalled later.
+- **Research summary:** [Retroid TFX hitch stage and cache identity](docs/journal/2026-12-04.md#retroid-tfx-hitch-stage-and-cache-identity).
+
+### TASK-233 — Retroid replay shader seed (2026-12-04)
+
+- **Branch:** `task/233-retroid-replay-shader-seed`, stacked on TASK-232.
+- **Acceptance:** Measure shaderc startup warm-up, record the full Laguna Seca replay, and validate a seeded fresh cache without importing the Vulkan driver blob.
+- **Result:** The fresh launch precompiled all 215 seeded pipelines locally. A selector absent from the full-replay seed still triggered a shaderc stall. Keep the warm-up opt-in and expand seed coverage before considering distribution.
+- **Research summary:** [Shaderc warm-up and full-replay seed](docs/journal/2026-12-04.md#shaderc-warm-up-and-full-replay-seed).
+
+### TASK-234 — Writable Retroid shader cache seed (2026-12-04)
+
+- **Branch:** `task/234-retroid-writable-cache-seed`, stacked on TASK-233.
+- **Acceptance:** Import valid packs from a shell-owned seed, learn missing variants during replay, and reload the expanded app-owned cache after a process restart.
+- **Result:** The app learned 171 selectors and 109 game SPIR-V entries during the measured window. After restart, it loaded the expanded local cache and scheduled all 208 recorded pipelines.
+- **Research summary:** [Writable Retroid shader cache seed](docs/journal/2026-12-04.md#writable-retroid-shader-cache-seed).
+
+### TASK-235 — Retroid World Circuits B-Spec runner (2026-12-04)
+
+- **Branch:** `task/235-retroid-bspec-world-circuits`, stacked on TASK-234.
+- **Acceptance:** Identify all eight selectable World Circuits on the Retroid, automate Ford Mustang GT '05 B-Spec navigation and collect presentation timing through Results.
+- **Result:** Tsukuba completed unattended at 2x on GT4-dev. The analyzer accepted 9,863 captured presentations. All eight course thumbnails were verified offline.
+- **Usage:** [Retroid B-Spec World Circuits](android/README.md#retroid-b-spec-world-circuits).
+
+### TASK-236 — Retroid Tsukuba populated-cache restart (2026-12-04)
+
+- **Branch:** `task/236-retroid-populated-restart`, stacked on TASK-235.
+- **Acceptance:** Restart GT4-dev with its populated cache, repeat Mustang B-Spec at 2x, and attribute the remaining large presentation gaps with trace evidence.
+- **Result:** The 150 ms rolling-start shader hitch fell out of the measurement. The remaining 50 ms gap shows repeated GS submissions and sleeps, and the older mid-race hitch did not recur.
+- **Research summary:** [Retroid Tsukuba populated-cache restart](docs/journal/2026-12-04.md#retroid-tsukuba-populated-cache-restart).
+
+### TASK-237 — Retroid Tsukuba readback attribution (2026-12-04)
+
+- **Branch:** `task/237-retroid-readback-attribution`, stacked on TASK-236.
+- **Acceptance:** Attribute rolling-start submissions to guest FIFO and Vulkan download stages using a timestamped Android trace.
+- **Result:** The trace linked 12 of 21 submissions in a 67 ms display gap to forced readback submits. A separate 8 KiB FIFO request spent most of its time running on the GS thread before the submit.
+- **Research summary:** [Retroid Tsukuba readback attribution](docs/journal/2026-12-04.md#retroid-tsukuba-readback-attribution).
+
+### TASK-238 — Retroid FIFO stack profile and readback kicks (2026-12-04)
+
+- **Branch:** `task/238-retroid-readback-kick`, stacked on TASK-237.
+- **Acceptance:** Symbolize GS work ahead of both 8 KiB FIFO downloads and compare the existing proactive kick spacing against suppression.
+- **Result:** Shaderc accounted for about 59% of the cold pre-download GS samples. Suppressed proactive kicks produced no clear pacing improvement. The normal threshold remains eight.
+- **Research summary:** [Retroid FIFO CPU stack profile](docs/journal/2026-12-04.md#retroid-fifo-cpu-stack-profile).
+
+### TASK-239 — Preserve Android SPIR-V across renderer rebuilds (2026-12-04)
+
+- **Branch:** `task/239-android-shader-compiler-identity`, stacked on TASK-238.
+- **Acceptance:** Distinct GS renderer builds with an identical bundled shader compiler reuse exact-source SPIR-V, while keeping independent pipeline selector stamps.
+- **Result:** The second APK loaded 212 saved game and 76 device shaders from the first. The verified payloads were identical. The renderer-specific selector filenames differed.
+- **Research summary:** [Android shader cache across renderer rebuilds](docs/journal/2026-12-04.md#android-shader-cache-across-renderer-rebuilds).
+
+### TASK-240 — Trace Retroid shader and readback overlap (2026-12-04)
+
+- **Branch:** `task/240-retroid-shader-readback-spans`, stacked on TASK-239.
+- **Acceptance:** Attribute a 2x presentation hitch to the measured shader, submit and GPU spans, and separate it from FIFO-only waits.
+- **Result:** The 150 ms Infineon driving gap included 142 ms of GS shaderc work and a 5.6 ms final GPU submit. The rolling-start gap had a separate 49 ms FIFO request with zero shader overlap.
+- **Research summary:** [Retroid Infineon mid-race hitch](docs/journal/2026-12-04.md#retroid-infineon-mid-race-hitch).
+
+### TASK-241 — Bound automated Retroid B-Spec captures (2026-12-04)
+
+- **Branch:** `task/241-retroid-bspec-capture-window`, stacked on TASK-240.
+- **Acceptance:** Capture an optional timed window from the confirmed B-Spec broadcast, persist each monotonic marker, and keep default full-race behavior.
+- **Result:** The Retroid Infineon 70 s smoke completed with both visible checkpoint images, all four ordered markers, a PID-scoped Vulkan log and 4,375 presentation timestamps.
+- **Research summary:** [Timed B-Spec window](docs/journal/2026-12-04.md#timed-b-spec-window).
+
+### TASK-246 — Compare fixed Retroid B-Spec windows (2026-12-04)
+
+- **Branch:** `task/246-retroid-bspec-window-analysis`, stacked on TASK-241.
+- **Acceptance:** Summarize repeatable racing windows from saved B-Spec runs without uploading raw logs, with PID-scoped Vulkan events and explicit coverage.
+- **Result:** Reproduced the 83.303 ms rolling gap and the 149.953 ms driving gap from saved Infineon evidence, with the corresponding FIFO request and shader digests.
+- **Research summary:** [B-Spec window comparison](docs/journal/2026-12-04.md#b-spec-window-comparison).
+
+### TASK-247 — Warm the GLSL version used by the Retroid Vulkan renderer (2026-12-04)
+
+- **Branch:** `task/247-retroid-glsl-version-primer`, stacked on TASK-246.
+- **Acceptance:** Warm TFX's GLSL version through the existing opt-in, demonstrate a shorter compile and presentation gap for the same uncached shader, and verify identical cached SPIR-V.
+- **Result:** At 2x on Fuji, 460 priming reduced the matching shader from 129 ms to 11–12 ms and the presentation gap from 167 ms to 33–50 ms. Cache payloads in the first pair matched byte-for-byte.
+- **Research summary:** [Retroid GLSL compiler warm-up](docs/journal/2026-12-04.md#retroid-glsl-compiler-warm-up).
+
+### TASK-250 — Compare shaderc optimization levels on the Retroid (2026-12-04)
+
+- **Branch:** `task/250-retroid-shaderc-no-optimize`, stacked on TASK-247.
+- **Acceptance:** Measure the same shaders in a bracketed 2x cold-cache test, compare warm GPU timing, and require exact dump-frame parity.
+- **Result:** Disabling shaderc optimization reduced combined time for 312 common shaders from 4.3–4.4 s to 1.3 s. Warm GPU submit medians were 5.78 and 5.84 ms. The 34-frame dump matched exactly. The faster mode remains an opt-in.
+- **Research summary:** [Retroid shaderc optimization level](docs/journal/2026-12-04.md#retroid-shaderc-optimization-level).
+
+### TASK-251 — Separate queued Retroid GS work from FIFO service (2026-12-04)
+
+- **Branch:** `task/251-retroid-fifo-service-timings`, stacked on TASK-250.
+- **Acceptance:** Distinguish queued time, real FIFO service, and nested Vulkan download in the same logged request.
+- **Result:** The slowest sampled Infineon 8 KiB read took 46.2 ms, including 38.7 ms before GS service and a 7.3 ms Vulkan download. The measured service phase before download took 0.1 ms.
+- **Research summary:** [Retroid FIFO queue and service split](docs/journal/2026-12-04.md#retroid-fifo-queue-and-service-split).
+
+### TASK-252 — Recognize the Retroid B-Spec grid with a covered footer (2026-12-04)
+
+- **Branch:** `task/252-retroid-bspec-grid-cursor`, stacked on TASK-251.
+- **Acceptance:** Identify A-Spec and B-Spec from the visible grid when Android's gesture bar obscures their footer.
+- **Result:** The saved gesture-covered A-Spec checkpoint and four B-Spec course grids classified correctly. The updated runner completed the subsequent Infineon comparison.
+- **Research summary:** [B-Spec grid selection](docs/journal/2026-12-04.md#retroid-b-spec-grid-selection).
+
+### TASK-253 — Profile Retroid native pipeline compilation and CPU targeting (2026-12-04)
+
+- **Branch:** `task/253-retroid-native-pipeline-profiling`, stacked on TASK-252.
+- **Acceptance:** Symbolize the queued work before a long readback and bracket the Retroid-specific ARM64 compiler target.
+- **Result:** The first sampled Infineon 35.7 ms wait was dominated by native pipeline creation. The learned cache and same-APK restart removed those compiler stacks from the sampled FIFO windows. Six Suzuka runs gave overlapping pacing and readback timings across compiler targets.
+- **Research summary:** [Retroid native graphics pipeline CPU profile](docs/journal/2026-12-04.md#retroid-native-graphics-pipeline-cpu-profile).

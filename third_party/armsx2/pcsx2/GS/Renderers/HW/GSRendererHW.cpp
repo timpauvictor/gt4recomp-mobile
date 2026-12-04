@@ -24,6 +24,8 @@
 #include "common/BitUtils.h"
 #include "common/StringUtil.h"
 #include <bit>
+#include <cstdlib>
+#include <cstring>
 #include <limits>
 
 using PS_ATST  = GSShader::PS_ATST;
@@ -7215,7 +7217,58 @@ void GSRendererHW::DetermineBarriers(GSTextureCache::Target* rt, GSTextureCache:
 
 	if (m_conf.require_full_barrier && features.feedback_loops())
 	{
-		ComputeDrawlistGetSize(rt->m_scale);
+#ifdef __ANDROID__
+		static const bool batch_triangles = [] {
+			const char* value = std::getenv("GT4_VULKAN_TRIANGLE_BATCH");
+			return value && std::strcmp(value, "1") == 0;
+		}();
+		const auto& ps = m_conf.ps;
+		const bool triangle_state = batch_triangles && m_vt.m_primclass == GS_TRIANGLE_CLASS &&
+			ps.date == 5 && ps.blend_a == 0 && ps.blend_b == 2 && ps.blend_c == 1 && ps.blend_d == 1 &&
+			!ps.blend_mix && !ps.blend_hw && !ps.pabe && !ps.a_masked && !ps.fbmask && ps.afail == PS_AFAIL::KEEP;
+		u32 rejection = 0;
+		if (triangle_state)
+		{
+			const bool guarded_device = g_gs_device->GetRenderAPI() == RenderAPI::Vulkan &&
+				g_gs_device->IsMaliGPUProfile() && features.texture_barrier &&
+				!features.framebuffer_fetch && !features.declared_feedback_loop_orders_overlap;
+			rejection |= !guarded_device ? 1u : 0u;
+			rejection |= !m_drawlist.empty() ? 2u : 0u;
+			rejection |= PRIM->AA1 ? 4u : 0u;
+			// Vulkan clears StencilOne once per GS draw, ahead of all its subdraws.
+			// Disjoint groups cannot read or clear one another's per-pixel stencil.
+			using DateMode = GSHWDrawConfig::DestinationAlphaMode;
+			const bool guarded_date = m_conf.destination_alpha == DateMode::Full ||
+				(m_conf.destination_alpha == DateMode::StencilOne && features.stencil_buffer && m_conf.ds &&
+					m_conf.depth.date && m_conf.depth.date_one);
+			rejection |= !guarded_date ? 8u : 0u;
+			rejection |= (ps.tex_is_fb || m_conf.tex_hazard != GSHWDrawConfig::TEX_HAZARD_NONE) ? 16u : 0u;
+			rejection |= (ps.IsFeedbackLoopDepth() || ps.HasColorROV() || ps.HasDepthROV()) ? 32u : 0u;
+			rejection |= (m_conf.blend.enable || m_conf.blend_multi_pass.enable || m_conf.raster_order) ? 64u : 0u;
+			rejection |= GSHWDrawConfig::HasAlphaTestSecondPass(m_conf.alpha_test) ? 128u : 0u;
+			static const bool parity = [] {
+				const char* value = std::getenv("GT4_GS_PARITY_REPLAY");
+				return value && std::strcmp(value, "1") == 0;
+			}();
+			if (parity)
+			{
+				static std::array<bool, 256> reported{};
+				if (!reported[rejection])
+				{
+					reported[rejection] = true;
+					Console.WriteLn("GT4 Vulkan triangle batching guard rejection_mask=0x%02x date_mode=%u alpha_mode=%u", rejection,
+						static_cast<unsigned>(m_conf.destination_alpha), static_cast<unsigned>(m_conf.alpha_test));
+				}
+			}
+		}
+		if (triangle_state && rejection == 0)
+		{
+			// Keep the full-barrier road, including its barrier before the first subdraw.
+			GetPrimitiveOverlapDrawlist(true, false, rt->m_scale, nullptr, true);
+		}
+		else
+#endif
+			ComputeDrawlistGetSize(rt->m_scale);
 		m_conf.drawlist = &m_drawlist;
 		m_conf.drawlist_bbox = &m_drawlist_bbox;
 	}
@@ -11421,6 +11474,11 @@ __ri void GSRendererHW::DrawPrims(GSTextureCache::Target* rt, GSTextureCache::Ta
 	// exists here.
 	GSDrawLog::EndDraw(m_conf, static_cast<u8>(m_prim_overlap));
 
+#ifdef __ANDROID__
+	m_conf.traffic_triangle_bounds = m_traffic_triangle_bounds;
+	m_conf.traffic_primitive_class = static_cast<u8>(m_vt.m_primclass);
+	m_conf.traffic_preliminary_overlap = static_cast<u8>(m_prim_overlap);
+#endif
 	if (!m_channel_shuffle_width)
 	{
 		m_draw_color_dispatch_accepted = rt && m_conf.rt == rt->m_texture && m_conf.colormask.wrgba != 0;
@@ -12803,6 +12861,9 @@ void GSRendererHW::ReplaceVerticesWithSprite(const GSVector4i& unscaled_rect, co
 	m_vt.m_primclass = GS_SPRITE_CLASS;
 
 	m_drawlist.clear();
+#ifdef __ANDROID__
+	m_traffic_triangle_bounds = {};
+#endif
 	m_prim_overlap = PRIM_OVERLAP_NO;
 }
 

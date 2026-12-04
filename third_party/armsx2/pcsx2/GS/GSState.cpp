@@ -2,8 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "GS/GSState.h"
+#include "GS/Renderers/Vulkan/GSVulkanWaitTiming.h"
 #include "GS/GSDump.h"
 #include "GS/Renderers/Common/GSFastStencilShadow.h"
+#ifdef __ANDROID__
+#include "GS/Renderers/Vulkan/GSVulkanGPUFrameTiming.h"
+#include <optional>
+#endif
 #include "GS/GSSpriteCover.h"
 #include "GS/GSGL.h"
 #include "GS/GSPerfMon.h"
@@ -2608,8 +2613,40 @@ void GSState::KickPackedBatchKernel(const GIFPackedReg* RESTRICT r, u32 count)
 		// VertexKickCursor::Store does it.
 		u32 acc_state = GSVertexKickKernel::kAccEmpty;
 		GSVector4i native_acc_rect = GSVector4i::zero();
-		const GSVector4i acc_rect = GSVertexKickKernel::RunChunk<prim, layout>(r + k * stride, chunk,
-			m_vertex, m_index, m_kick_side_xyp, m_kick_side_meta, inv, &acc_state, &native_acc_rect);
+		const auto run_chunk = [&]<bool skip_self_copy>() {
+			return GSVertexKickKernel::RunChunk<prim, layout, skip_self_copy>(r + k * stride, chunk,
+				m_vertex, m_index, m_kick_side_xyp, m_kick_side_meta, inv, &acc_state, &native_acc_rect);
+		};
+		GSVector4i acc_rect;
+#if defined(__ANDROID__) && defined(ARCH_ARM64)
+		if constexpr (prim == GS_TRIANGLESTRIP && layout == GSVertexKernels::PackedLayout::TripleXYZF2)
+		{
+			static const bool enabled = [] {
+				const char* value = std::getenv("GT4_GS_VERTEX_SKIP_SELF_COPY");
+				return value && value[0] == '1' && value[1] == '\0';
+			}();
+			if (enabled)
+			{
+				acc_rect = run_chunk.template operator()<true>();
+				// Pass one already wrote the first vertex to tail0, so every
+				// executed chunk omits at least that first self-copy.
+				[[maybe_unused]] static const bool reported = [] {
+					const char* value = std::getenv("GT4_GS_PARITY_REPLAY");
+					if (value && value[0] == '1' && value[1] == '\0')
+						Console.WriteLn("GT4 packed triangle strip skipped a vertex self-copy");
+					return true;
+				}();
+			}
+			else
+			{
+				acc_rect = run_chunk.template operator()<false>();
+			}
+		}
+		else
+#endif
+		{
+			acc_rect = run_chunk.template operator()<false>();
+		}
 
 		if (acc_state != GSVertexKickKernel::kAccEmpty)
 		{
@@ -4297,6 +4334,9 @@ void GSState::DrawRecordTail(u64 draw_serial)
 	m_quad_check_valid_shuffle = false;
 	m_drawlist.clear();
 	m_drawlist_bbox.clear();
+#ifdef __ANDROID__
+	m_traffic_triangle_bounds = {};
+#endif
 
 	if (GSConfig.ShouldDump(draw_serial, g_perfmon.GetFrame()))
 	{
@@ -4620,7 +4660,7 @@ void GSState::Write(const u8* mem, int len)
 
 void GSState::InitReadFIFO(u8* mem, int len)
 {
-	DrainBackQueue();
+	GSVulkanWaitTiming::MeasureFifoPhase("drain_before", len, [this]() { DrainBackQueue(); });
 
 	// No size or already a transfer in progress.
 	if (len <= 0 || m_tr.total != 0)
@@ -4634,7 +4674,7 @@ void GSState::InitReadFIFO(u8* mem, int len)
 
 	const u16 bpp = GSLocalMemory::m_psm[m_env.BITBLTBUF.SPSM].trbpp;
 
-	CheckWriteOverlap(false, true);
+	GSVulkanWaitTiming::MeasureFifoPhase("check_overlap", len, [this]() { CheckWriteOverlap(false, true); });
 
 	if (!m_tr.Update(w, h, bpp, len))
 		return;
@@ -4645,13 +4685,18 @@ void GSState::InitReadFIFO(u8* mem, int len)
 
 	// CheckWriteOverlap above may have flushed pending draws into records;
 	// they must land in local memory before the TC readback and image read.
-	DrainBackQueue();
+	GSVulkanWaitTiming::MeasureFifoPhase("drain_after", len, [this]() { DrainBackQueue(); });
 
 	if (m_tr.x == sx && m_tr.y == sy)
-		m_mem_target->InvalidateLocalMem(m_env.BITBLTBUF, r);
+	{
+		GSVulkanWaitTiming::MeasureFifoPhase("invalidate_local", len,
+			[this, &r]() { m_mem_target->InvalidateLocalMem(m_env.BITBLTBUF, r); });
+	}
 
 	// Read the image all in one go.
-	m_mem_target->m_mem.ReadImageX(m_tr.x, m_tr.y, m_tr.buff, m_tr.total, m_env.BITBLTBUF, m_env.TRXPOS, m_env.TRXREG);
+	GSVulkanWaitTiming::MeasureFifoPhase("read_image", len, [this]() {
+		m_mem_target->m_mem.ReadImageX(m_tr.x, m_tr.y, m_tr.buff, m_tr.total, m_env.BITBLTBUF, m_env.TRXPOS, m_env.TRXREG);
+	});
 
 	if (GSConfig.SaveTransferImages && GSConfig.ShouldDump(s_n, g_perfmon.GetFrame()))
 	{
@@ -6170,7 +6215,8 @@ bool GSState::TrianglesAreQuads(bool shuffle_check)
 }
 
 template<u32 primclass>
-GSState::PRIM_OVERLAP GSState::GetPrimitiveOverlapDrawlistImpl(bool save_drawlist, bool save_bbox, float bbox_scale, u32* max_size)
+GSState::PRIM_OVERLAP GSState::GetPrimitiveOverlapDrawlistImpl(bool save_drawlist, bool save_bbox, float bbox_scale, u32* max_size,
+	[[maybe_unused]] bool batch_disjoint_triangles)
 {
 	const GSVector4i xyof = m_context->scissor.xyof.xyxy();
 
@@ -6249,6 +6295,17 @@ GSState::PRIM_OVERLAP GSState::GetPrimitiveOverlapDrawlistImpl(bool save_drawlis
 	} saved_tristrip;
 
 	BoundingOct all;
+#ifdef __ANDROID__
+	constexpr size_t MAX_TRAFFIC_CONSTITUENTS = 16;
+	std::optional<std::array<BoundingOct, MAX_TRAFFIC_CONSTITUENTS>> traffic_constituents;
+	size_t traffic_constituent_count = 0;
+	if constexpr (primclass == GS_TRIANGLE_CLASS)
+	{
+		static const bool traffic_requested = GSVulkanGPUFrameTiming::PassTrafficRequested();
+		if (save_drawlist && (traffic_requested || batch_disjoint_triangles))
+			traffic_constituents.emplace();
+	}
+#endif
 
 	while (i < count)
 	{
@@ -6622,10 +6679,65 @@ GSState::PRIM_OVERLAP GSState::GetPrimitiveOverlapDrawlistImpl(bool save_drawlis
 
 			if (all.Intersects(bbox))
 			{
-				overlap = PRIM_OVERLAP_YES;
-				break;
+#ifdef __ANDROID__
+				bool keep_split = true;
+				if (traffic_constituents)
+				{
+					const bool capped = traffic_constituent_count > MAX_TRAFFIC_CONSTITUENTS;
+					// Use a strict separation margin for the candidate, and test against the
+					// current batch, which may already include earlier accepted groups.
+					const BoundingOct coverage = batch_disjoint_triangles ? bbox.ExpandOne() : bbox;
+					const bool disjoint = !capped && std::none_of(traffic_constituents->begin(),
+						traffic_constituents->begin() + traffic_constituent_count,
+						[&coverage](const BoundingOct& constituent) { return constituent.Intersects(coverage); });
+					if (batch_disjoint_triangles && disjoint)
+					{
+						keep_split = false;
+						++m_traffic_triangle_bounds.merged;
+						[[maybe_unused]] static const bool logged = [] {
+							Console.WriteLn("GT4 Vulkan triangle batching removed a feedback split");
+							return true;
+						}();
+					}
+					else if (batch_disjoint_triangles)
+					{
+						static const bool parity = [] {
+							const char* value = std::getenv("GT4_GS_PARITY_REPLAY");
+							return value && value[0] == '1' && value[1] == '\0';
+						}();
+						if (parity && !capped && std::none_of(traffic_constituents->begin(),
+							traffic_constituents->begin() + traffic_constituent_count,
+							[&bbox](const BoundingOct& constituent) { return constituent.Intersects(bbox); }))
+						{
+							[[maybe_unused]] static const bool logged = [] {
+								Console.WriteLn("GT4 Vulkan triangle batching rejected a split by separation margin");
+								return true;
+							}();
+						}
+					}
+					else
+					{
+						++m_traffic_triangle_bounds.aggregate_hits;
+						m_traffic_triangle_bounds.capped += capped;
+						m_traffic_triangle_bounds.disjoint += disjoint;
+					}
+				}
+				if (keep_split)
+#endif
+				{
+					overlap = PRIM_OVERLAP_YES;
+					break;
+				}
 			}
 
+#ifdef __ANDROID__
+			if (traffic_constituents && traffic_constituent_count <= MAX_TRAFFIC_CONSTITUENTS)
+			{
+				if (traffic_constituent_count < MAX_TRAFFIC_CONSTITUENTS)
+					(*traffic_constituents)[traffic_constituent_count] = bbox;
+				++traffic_constituent_count;
+			}
+#endif
 			all = all.Union(bbox);
 			j += skip;
 			skip = 0;
@@ -6657,6 +6769,14 @@ GSState::PRIM_OVERLAP GSState::GetPrimitiveOverlapDrawlistImpl(bool save_drawlis
 		}
 
 		all = bbox;
+#ifdef __ANDROID__
+		if (traffic_constituents)
+		{
+			// The rejected group seeds the next batch and its indices are carried by skip.
+			(*traffic_constituents)[0] = bbox;
+			traffic_constituent_count = 1;
+		}
+#endif
 		i = j;
 	}
 
@@ -6668,7 +6788,8 @@ GSState::PRIM_OVERLAP GSState::GetPrimitiveOverlapDrawlistImpl(bool save_drawlis
 	return overlap;
 }
 
-GSState::PRIM_OVERLAP GSState::GetPrimitiveOverlapDrawlist(bool save_drawlist, bool save_bbox, float bbox_scale, u32* max_size)
+GSState::PRIM_OVERLAP GSState::GetPrimitiveOverlapDrawlist(bool save_drawlist, bool save_bbox, float bbox_scale, u32* max_size,
+	bool batch_disjoint_triangles)
 {
 	switch (m_vt.m_primclass)
 	{
@@ -6677,7 +6798,7 @@ GSState::PRIM_OVERLAP GSState::GetPrimitiveOverlapDrawlist(bool save_drawlist, b
 		case GS_LINE_CLASS:
 			return GetPrimitiveOverlapDrawlistImpl<GS_LINE_CLASS>(save_drawlist, save_bbox, bbox_scale, max_size);
 		case GS_TRIANGLE_CLASS:
-			return GetPrimitiveOverlapDrawlistImpl<GS_TRIANGLE_CLASS>(save_drawlist, save_bbox, bbox_scale, max_size);
+			return GetPrimitiveOverlapDrawlistImpl<GS_TRIANGLE_CLASS>(save_drawlist, save_bbox, bbox_scale, max_size, batch_disjoint_triangles);
 		case GS_SPRITE_CLASS:
 			return GetPrimitiveOverlapDrawlistImpl<GS_SPRITE_CLASS>(save_drawlist, save_bbox, bbox_scale, max_size);
 		default:

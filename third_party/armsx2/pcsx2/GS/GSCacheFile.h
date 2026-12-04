@@ -178,7 +178,8 @@ namespace GSCacheFile
 
 		/// Reads the file at `path` (if any) into RAM, up to `ram_cap` bytes of payload. Never fails:
 		/// a missing or unusable file gives an empty pack. Closes what was open first; nothing is written.
-		void Open(const std::string& path, Kind kind, const Stamp& stamp, u64 ram_cap);
+		void Open(const std::string& path, Kind kind, const Stamp& stamp, u64 ram_cap,
+			const std::string& seed_path = {});
 		/// Drops the table. Does not write: the owner writes first.
 		void Close();
 
@@ -233,7 +234,7 @@ namespace GSCacheFile
 		};
 
 		static std::string MapKey(u16 type, const void* key, u32 key_size);
-		void Load();
+		void Load(const std::string& path, bool mark_used);
 		/// Writes `pending` in order; `written` gets the index and record size of each one written.
 		static void WriteRecords(std::FILE* fp, const std::vector<Pending>& pending, bool whole,
 			Clock::time_point deadline, WriteResult* res, std::vector<std::pair<size_t, u64>>* written);
@@ -269,7 +270,7 @@ namespace GSCacheFile
 	/// Opens `<dir>/<stem>.pack`, creating `dir` if need be, after removing the packs in `dir` of the
 	/// same `prefix` but another stem, all but the two used most recently (other builds or drivers).
 	std::shared_ptr<Pack> OpenPack(const std::string& dir, std::string_view prefix, const std::string& stem, Kind kind,
-		const Stamp& stamp, u64 ram_cap = GetDefaultPackRamCap());
+		const Stamp& stamp, u64 ram_cap = GetDefaultPackRamCap(), const std::string& seed_dir = {});
 
 	/// The thread that writes a renderer's packs in the background: every `interval`, when asked, and
 	/// once more, within a deadline, when it stops. `extra` runs at the end of each pass, for whatever

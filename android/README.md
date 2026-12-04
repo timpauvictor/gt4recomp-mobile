@@ -34,6 +34,55 @@ to point to another directory with the same checkpoint filenames. Use
 and screenshots under `private/retroid-evidence/replay-runs/`. A successful
 run leaves the first replay playing with the current launcher settings.
 
+## Retroid B-Spec World Circuits
+
+List the eight courses verified on the Retroid or run an unattended Arcade
+Single Race with the Ford Mustang GT '05.
+
+```sh
+python3 android/tools/start_bspec.py --list-tracks
+python3 android/tools/start_bspec.py --serial <adb-serial> --track "Laguna Seca"
+python3 android/tools/start_bspec.py --serial <adb-serial> --track 3 --stage-only
+python3 android/tools/start_bspec.py --serial <adb-serial> --track 5 --capture-seconds 70
+```
+
+The runner defaults to GT4-dev and uses the game's configured renderer and
+scale. Use `--target stable` for the standard app. `--stage-only` stops at the
+grid with Director's Mode selected. `--restart` explicitly allows closing an
+existing session of the selected package. A full run leaves the game on
+Results and does not save a replay. Use `--capture-seconds` for a fixed
+profiling window from the first verified broadcast view. The timed capture
+leaves the race playing and saves a `race-window-end.png` checkpoint.
+
+ADB, ImageMagick 7 and the 1334×750 private reference sets are required.
+`--references` supplies the existing replay-navigation launcher and title
+references. `--bspec-references` defaults to
+`private/retroid-evidence/bspec-research/` and contains the supervised menu
+screenshots and `world-inventory/1.png` through `8.png`. The runner recognizes
+the highlighted thumbnail before confirming it. If a course is locked or
+the local carousel does not match, it stops with a diagnostic screenshot.
+
+Under `private/retroid-evidence/bspec-runs/`, each run records screenshot
+checkpoints, the selected course, process log, Android monotonic markers,
+and `surfaceflinger-frame-times.tsv` in the same format as the replay lab.
+The timestamps include the transition into the race. Use the screen markers
+when separating setup time from racing time. The runner writes each marker
+to disk immediately. `game.log` includes the Vulkan wait and shader tags
+when the installed renderer emits them.
+
+Compare fixed windows using the game race-camera marker and each run's PID.
+
+```sh
+python3 android/tools/analyze_bspec_windows.py "$baseline_run" "$candidate_run" \
+  --window 0 10 --window 10 35
+```
+
+The JSON reports actual coverage, long presentation gaps, and overlapping
+Vulkan downloads and shader misses when the trace has those records.
+Use `--log` with one run for an external GPU/logcat capture. An overlap
+shows timing proximity. For direct submit-to-present attribution use
+`analyze_vulkan_display_timing.py`.
+
 ## Toolchain (exact versions)
 
 | Piece | Version | Where |
@@ -47,6 +96,204 @@ run leaves the first replay playing with the current launcher settings.
 | Tauri CLI | `cargo-tauri` 2.x matching the launcher's `tauri` crate | `cargo install tauri-cli` |
 | SDL3 | 3.4.18, `SDL3-devel-3.4.18-android.zip` (sha256 `e09e4d6593335d089ba124375e8b8abd0fd75173dffcd2c17012b45af121d4e9`, git `829a65d7`); its `SDL3-3.4.18.aar` sha256 `bea5cbd6ec56a247196d70c3626860e0d6f36163e562e20a33041bee2fb339f8` | `private/tooling/sdl3-3.4.18-android/` |
 | Windows build (for the CoreGS 2.0 shaders) | any `GT4_HW_GS=ON` build of the same commit | e.g. `build/t180-v200` |
+
+### Reusable GPU replay and analysis
+
+The navigation smoke uses `start_replay.py`. For a timed benchmark,
+use `android/tools/start_replay_timed.py` from this checkout.
+The GPU capture wrapper takes that Python file as its `--replay-runner`
+argument and launches it with the same interpreter.
+
+```sh
+runner="$PWD/android/tools/start_replay_timed.py"
+python3 "$runner" --help
+```
+
+Both private screenshot reference sets are required. The dev runner uses
+`private/retroid-evidence/replay-navigation-dev/` and falls back to
+`private/retroid-evidence/replay-navigation/` for shared checkpoints.
+To rotate archived runs, set `--archive-dir` or put the path in
+`private/retroid-evidence/archive-dir.txt`.
+
+#### Run the benchmark
+
+Use `adb devices` to identify the Retroid. Set `serial` to its serial and
+`magick` to the ImageMagick 7 executable. On the lab host that binary is
+`/nix/store/0qdxkid681vmg63xsyc6y1pnpffbrxg5-imagemagick-7.1.2-35/bin/magick`.
+Use the installed GT4-dev package `io.github.moesuito.gt4localx` with an
+English UI and 1334×750 landscape display. Put the intended replay on the
+dev card. The lab's Laguna Seca replay is the second visible row, which is
+the dev runner's default. Set 2× Vulkan in the launcher before benchmarking.
+Keep the APK, options and replay fixed across variants.
+
+Close any active game session before running the direct command. The
+launcher uses a heartbeat file to detect a live game, so after an authorized
+force-stop, give the heartbeat several seconds to expire before relaunching.
+
+```sh
+runs="$PWD/private/retroid-evidence/replay-runs"
+python3 "$runner" --target dev --serial "$serial" --magick "$magick" \
+  --capture-seconds 60 --display-timing --output "$runs"
+```
+
+The runner opens the launcher, presses Play, verifies the title and Replay
+Theater checkpoints, checks the replay identity and waits for playback to
+advance. It starts an F7 interval, collects SurfaceFlinger presentation
+timestamps during it, and reads the F8 report. It prints the run directory
+after `Evidence:` and leaves the replay playing. Use `--replay-row` on
+the direct runner to choose another row with matching reference images.
+For a lightweight pacing A/B, omit `--telemetry` and `--perfetto` and
+remove experimental GPU timing flags from the dev app's `debug.env` for
+both runs. Preserve the original file for restoration after testing.
+
+Each timed run saves `run.log`, screenshots, `run-metadata.json`,
+`summary.json`, and, with display timing, `present-times-ns.txt` and
+`surfaceflinger-frame-times.tsv`. Read `summary.json` first for game
+VBlanks/s, display gaps over 20 ms, display p95, audio underruns and
+graphics drain. With the lab's NAS archive destination configured, the
+runner retains the newest ten completed runs locally and compresses older
+runs to the NAS after verifying the archive. Archive transfer can continue
+after the `Evidence:` line.
+
+#### Collect GPU timing and Perfetto
+
+```sh
+python3 android/tools/capture_gpu_replay.py --restart --serial "$serial" \
+  --mode frame --replay-runner "$runner" --magick "$magick" \
+  --output "$runs" --trace-processor /tmp/gt4-perfetto/trace_processor
+```
+
+The wrapper temporarily sets the probe in the dev app's external
+`debug.env`, starts detached Perfetto and logcat, and invokes the timed
+runner with `--target dev --capture-seconds 60 --display-timing`.
+The timed runner's dev row default applies. `--seconds` changes the
+measurement duration. `--restart` sends Home and force-stops GT4-dev
+before capture. Use it only when the session can be interrupted. Omit
+it when GT4-dev is already closed. Choose `frame` for the lightest GPU
+timing mode. `stage`, `scene`, `renderpass` and `traffic` add detail
+and require the corresponding renderer probe in the installed APK.
+
+The wrapper saves the trace and Vulkan log under the run's `telemetry/`
+directory and restores the original debug settings. It leaves periodic
+ADB telemetry off. If device loss prevents restoration, preserve
+`.gpu-debug.env.backup` in the output root and restore it to the dev
+app's external `debug.env` before the next capture. An existing run's
+`telemetry/capture.pbtxt` is the Perfetto configuration, while the
+timed runner is the Python file resolved above.
+
+Reanalyze a saved trace without ADB:
+
+```sh
+python3 android/tools/analyze_gpu_capture.py "$runs/run-EXAMPLE" \
+  --trace-processor /tmp/gt4-perfetto/trace_processor
+```
+
+The analyzer checks scheduler coverage and trace loss. For calibrated
+present-ID captures, use `analyze_vulkan_display_timing.py`. For
+simpleperf analysis, use `export_simpleperf_samples.py` and
+`analyze_renderer_stack_profile.py`. Their command-line help and the
+[device investigation journal](../docs/journal/2026-11-29.md#retroid-2x-performance-findings)
+describe the required inputs and evidence limits.
+
+#### App-scoped malisx2 on the Retroid
+
+Build the driver in [ZyqDriversMali](https://github.com/timpauvictor/ZyqDriversMali)
+and use the resulting ARM64 `libvulkan_malisx2.so`. For the renderer, configure
+the lab build with `-DGT4GS_ADRENOTOOLS_SOURCE=/absolute/path/to/libadrenotools`.
+The tested source is [libadrenotools 8fae8ce](https://github.com/bylaws/libadrenotools/tree/8fae8ce254dfc1344527e05301e43f37dea2df80)
+with its pinned submodule initialized. Set `GT4GS_FRONTEND_DIR` to the checkout's
+`android/armsx2gs` to pick up the driver selector. Build `gt4gs` and
+`main_hook`. The latter also builds `hook_impl`.
+
+Use the installed GT4-dev APK as the base. Keep a copy for rollback. Package
+the four libraries and enable native library extraction with the helper.
+
+```sh
+python3 android/tools/package_malisx2_dev_apk.py \
+  "$base_apk" "$renderer" "$driver" "$main_hook" "$hook_impl" "$unsigned_apk"
+```
+
+Align and sign with the existing GT4-dev key, verify the package and
+certificate, and use `adb install -r` to preserve the dev replay card.
+Save the original external `debug.env`, then add `GT4_GS_MALISX2=1` for the
+candidate session with the ARMSX2 Vulkan backend. A requested driver load
+must succeed. Check for `VK: driver is malisx2` and the swapchain line in
+the same game process. Remove the setting and start a fresh game process
+to use the stock driver again.
+
+For hitch diagnosis, set `GT4_VULKAN_TFX_HITCH_TRACE=1` in a build that
+includes the trace. The log identifies TFX builds taking 20 ms or more
+and splits shader-module work from the final pipeline call. Use a fresh
+absolute `[Folders] Cache` path in a separate GS overrides INI to
+inspect cold and warm starts without clearing the usual cache.
+
+Set `GT4_VULKAN_WAIT_TIMING=1` for the readback attribution trace.
+Under `GT4VulkanTiming`, `gs_fifo` records the guest request's frame,
+qword count and duration. `vk_readback` records whether the Vulkan
+download submitted a command buffer or waited for an existing fence.
+Both log monotonic nanosecond timestamps for Perfetto correlation.
+With the FIFO service probe present, `gs_fifo_phase` marks when the GS
+thread starts servicing the request and times its drain, overlap checks
+and local-memory work. Run `analyze_fifo_shader_waits.py` on a monotonic
+log to separate the time before GS service from the Vulkan download.
+
+For a readback-kick A/B, set `GT4_VULKAN_READBACK_KICK_PASSES` to a
+positive pass count. The default is eight. The largest unsigned 32-bit
+value effectively suppresses the proactive kick while keeping required
+readback submits. With wait timing enabled, `vk_readback_kick` records
+each proactive submission.
+
+`GT4_VULKAN_WARM_SHADERC=1` primes the compiler at Vulkan startup with
+a throwaway fragment shader using the same GLSL 460 core version as TFX.
+The throwaway shader stays outside the SPIR-V cache. For a seed-only test, place the matching build's
+`gs_packs/` directory under an absolute seed root and set
+`GT4_VULKAN_CACHE_SEED=/absolute/seed-root` in `debug.env`. Use a separate,
+app-writable `[Folders] Cache` directory in the GS overrides INI. For each
+missing destination pack, GT4 validates the corresponding seed and writes
+the entries through its regular cache writer. Existing local packs take
+precedence, and the seed is read-only. The seed supplies SPIR-V and
+pipeline selectors. Bundled Android SPIR-V packs survive renderer-only
+rebuilds when the compiler archive and compile options match. Older packs
+use a different stamp and take one run to repopulate. Pipeline selectors
+retain their renderer-build identity. Vulkan builds pipelines on the device
+and manages its own driver cache blob.
+
+For a cold-cache compiler comparison on the Retroid, set
+`GT4_VULKAN_SHADERC_NO_OPTIMIZE=1` in the dev environment. The Vulkan
+renderer skips shaderc's SPIR-V optimization passes while retaining
+GLSL-to-SPIR-V compilation. This mode uses its own SPIR-V packs and
+driver-cache stamp. Use matching seed packs and compare rendered
+output and warm GPU timings before basing a device profile on it.
+
+#### Lab renderer builds and correctness checks
+
+The Linux lab can rebuild and replace just `libgt4gs.so` in the private
+GT4-dev APK. The configured ARM64 build directory is
+`/tmp/gt4-gs-build-tools/renderer`. Its CMake source is the checkout's
+`third_party/armsx2` Android entry point, while `GT4GS_FRONTEND_DIR`
+points to `/tmp/gt4-gs-build-tools/source/android/armsx2gs`. Verify both
+paths in `CMakeCache.txt` before building. For changes in
+`android/armsx2gs`, copy the intended changed frontend files into that lab
+source directory. Changes in `third_party/armsx2` build from the checkout.
+
+On this host the private helper
+`private/retroid-evidence/gs-packaged-smoke/rebuild-install.sh` takes the
+ADB serial and an optional base APK. It builds the renderer, packages and
+signs the dev APK with the existing lab key, checks the package identity
+and installs it in place. Close the dev game before using the helper.
+The script prints the final APK path. Preserve the installed package
+and signing identity so the dev memory card and replay remain accessible.
+
+To validate a renderer change, use the same 2× graphics dump with the
+candidate off and on in fresh processes. The dump playback setup and
+`compare_gs_parity.py` invocation are in the
+[parity baseline notes](../docs/journal/2026-11-29.md#retroid-gs-dump-playback-baseline).
+Require evidence the new code ran before counting a pixel match as
+candidate coverage. Disable dump replay before using the timed replay
+runner, which expects the game's normal title menu. Compare the
+candidate with live controls using game VBlanks/s and display gaps
+over 20 ms. Compare display p95, audio underruns and graphics drain
+as supporting metrics.
 
 ## Build (arm64-v8a for phones; `x86_64` for the emulator the same way)
 

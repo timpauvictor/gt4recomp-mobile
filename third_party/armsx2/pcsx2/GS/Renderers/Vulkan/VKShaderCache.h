@@ -20,6 +20,8 @@
 class VKShaderCache
 {
 public:
+	static constexpr std::string_view GLSL_VERSION_DIRECTIVE = "#version 460 core\n";
+
 	~VKShaderCache();
 
 	static void Create();

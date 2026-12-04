@@ -17,6 +17,7 @@
 #include "common/MemorySettingsInterface.h"
 #include "common/Path.h"
 #include "common/ProgressCallback.h"
+#include "common/SHA256.h"
 #include "common/StringUtil.h"
 #include "common/Timer.h"
 
@@ -32,6 +33,10 @@
 #include <GLES2/gl2.h>
 #endif
 #include "pcsx2/GS/Renderers/Common/GSDevice.h"
+#if defined(ARMSX2_USE_ADRENOTOOLS)
+#include "pcsx2/GS/Renderers/Vulkan/VKLoader.h"
+#include <dlfcn.h>
+#endif
 #include "pcsx2/GSDumpReplayer.h"
 #include "pcsx2/Host.h"
 #include "pcsx2/PerformanceMetrics.h"
@@ -55,12 +60,18 @@
 #include "gt4gs_replayer.h"
 
 #include <android/log.h>
+#include <dirent.h>
+#include <sched.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 #include <android/native_window.h>
 
 #include <atomic>
 #include <chrono>
+#include <cinttypes>
 #include <condition_variable>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -89,6 +100,10 @@ std::string s_config_path;
 std::string s_overrides_path;
 std::string s_renderer_name = "OpenGL";
 bool s_log_performance = false;
+std::string s_parity_dump_path;
+u32 s_parity_expected_frames = 0;
+u32 s_parity_frame = 0;
+u32 s_parity_hashes = 0;
 
 std::thread s_cpu_thread;
 std::mutex s_boot_mutex;
@@ -128,6 +143,20 @@ void LogLine(const char *format, ...) {
   std::fprintf(stderr, "\n");
   std::fflush(stderr);
   va_end(args);
+}
+
+void LogQueueTiming(const QueueSource::TimingWindow &timing) {
+  const auto tuple = [](const QueueSource::DurationSamples &samples) {
+    return std::to_string(samples.count) + "," + std::to_string(samples.total_ns) + "," +
+           std::to_string(samples.max_ns);
+  };
+  LogLine("queue timing vsync=%" PRIu64 "-%" PRIu64 " peak_bytes=%zu "
+          "samples=count,total_ns,max_ns gif_build=%s gif_enqueue=%s capacity_wait=%s vsync_wait=%s "
+          "readback_wait=%s async_readback_reply=%s consumer_idle=%s",
+          timing.first_vsync, timing.last_vsync, timing.peak_queued_bytes,
+          tuple(timing.gif_build).c_str(), tuple(timing.gif_enqueue).c_str(), tuple(timing.capacity_wait).c_str(),
+          tuple(timing.vsync_wait).c_str(), tuple(timing.readback_wait).c_str(),
+          tuple(timing.async_readback_reply).c_str(), tuple(timing.consumer_idle).c_str());
 }
 
 // Copies every key of the sections PCSX2's GS reads from `path` into the in-memory settings layer. The Windows
@@ -271,22 +300,132 @@ bool CreateSessionFolders() {
   return true;
 }
 
-// Boots the GS-only VM: no BIOS, no disc, no game code -- the CPU provider is the stream replayer, exactly as the
-// Windows gt4-gs frontend does it.
+void HashParityFrame(u32 packet, bool is_vsync) {
+  if (!is_vsync) return;
+  if (s_stopping.load()) {
+    VMManager::SetState(VMState::Stopping);
+    return;
+  }
+
+  const u32 frame = ++s_parity_frame;
+  u32 width = 0, height = 0;
+  std::vector<u32> pixels;
+  // This call queues behind the VSync and waits on the GS thread before returning the native-size frame.
+  if (!MTGS::SaveMemorySnapshot(0, 0, false, true, &width, &height, &pixels) ||
+      width == 0 || height == 0 || pixels.size() != static_cast<size_t>(width) * height) {
+    LogLine("GS parity frame=%u packet=%u snapshot_failed", frame, packet);
+  } else {
+    const std::string hash = SHA256Digest::HashHex(pixels.data(), pixels.size() * sizeof(pixels[0]));
+    ++s_parity_hashes;
+    LogLine("GS parity frame=%u packet=%u size=%ux%u sha256=%s", frame, packet, width, height, hash.c_str());
+  }
+
+  if (frame == s_parity_expected_frames)
+    VMManager::SetState(VMState::Stopping);
+}
+
+// TASK-230: the CPU thread's allowed cores, watched and (opt-in) kept on the performance cores. The device showed the
+// thread ("CPU Thread", the one VMManager pins at boot) allowed on all eight cores and running about 86% on the
+// Cortex-A55 cores. The watcher logs every change of the mask so the point where the pin is lost is on record, and
+// with `PinCpuThread = true` under [GT4GS] it sets the performance-core mask again whenever the thread differs.
+std::atomic<bool> s_pin_cpu_thread{false};
+std::atomic<bool> s_pin_vu1_thread{false};  // [GT4GS] PinVu1Thread: the game library's "gt4-vu1" worker
+
+std::uint64_t ThreadAffinityMask(pid_t tid) {
+  cpu_set_t set;
+  CPU_ZERO(&set);
+  if (sched_getaffinity(tid, sizeof(set), &set) != 0) return 0;
+  std::uint64_t mask = 0;
+  for (unsigned cpu = 0; cpu < 64; ++cpu) {
+    if (CPU_ISSET(cpu, &set)) mask |= std::uint64_t{1} << cpu;
+  }
+  return mask;
+}
+
+bool SetThreadAffinityMask(pid_t tid, std::uint64_t mask) {
+  cpu_set_t set;
+  CPU_ZERO(&set);
+  for (unsigned cpu = 0; cpu < 64; ++cpu) {
+    if (mask & (std::uint64_t{1} << cpu)) CPU_SET(cpu, &set);
+  }
+  return sched_setaffinity(tid, sizeof(set), &set) == 0;
+}
+
+// Keeps every thread of this process whose name is `name` on `mask`; logs each placement it has to repeat.
+void PinNamedThread(const char *name, std::uint64_t mask) {
+  DIR *tasks = opendir("/proc/self/task");
+  if (tasks == nullptr) return;
+  while (const dirent *entry = readdir(tasks)) {
+    const pid_t tid = static_cast<pid_t>(std::atoi(entry->d_name));
+    if (tid <= 0) continue;
+    char path[64];
+    std::snprintf(path, sizeof path, "/proc/self/task/%d/comm", static_cast<int>(tid));
+    char comm[32] = {};
+    if (FILE *file = std::fopen(path, "r")) {
+      if (std::fgets(comm, sizeof comm, file) == nullptr) comm[0] = '\0';
+      std::fclose(file);
+    }
+    comm[std::strcspn(comm, "\n")] = '\0';
+    if (std::strcmp(comm, name) != 0) continue;
+    const std::uint64_t current = ThreadAffinityMask(tid);
+    if (current == mask) continue;
+    const bool ok = SetThreadAffinityMask(tid, mask);
+    LogLine("%s thread %d allowed 0x%llx, pinned to 0x%llx: %s", name, static_cast<int>(tid),
+            static_cast<unsigned long long>(current), static_cast<unsigned long long>(mask), ok ? "ok" : "failed");
+  }
+  closedir(tasks);
+}
+
+void WatchCpuThreadAffinity(pid_t tid, const std::atomic<bool> *stop) {
+  std::uint64_t last = ~std::uint64_t{0};
+  while (!stop->load()) {
+    std::uint64_t mask = ThreadAffinityMask(tid);
+    const std::uint64_t performance = VMManager::Internal::GetPerformanceClusterAffinityMask();
+    if (mask != last) {
+      LogLine("cpu thread %d allowed cores 0x%llx (performance cores 0x%llx, pin %s)", static_cast<int>(tid),
+              static_cast<unsigned long long>(mask), static_cast<unsigned long long>(performance),
+              s_pin_cpu_thread.load() ? "on" : "off");
+      last = mask;
+    }
+    if (s_pin_cpu_thread.load() && performance != 0 && mask != performance) {
+      const bool ok = SetThreadAffinityMask(tid, performance);
+      LogLine("cpu thread %d pinned to 0x%llx: %s", static_cast<int>(tid), static_cast<unsigned long long>(performance),
+              ok ? "ok" : "failed");
+      last = ~std::uint64_t{0};  // log the result on the next pass
+    }
+    if (s_pin_vu1_thread.load() && performance != 0) PinNamedThread("gt4-vu1", performance);
+    std::this_thread::sleep_for(std::chrono::milliseconds(250));
+  }
+}
+
+// Boot the GS-only VM with live stream records or a fixed graphics dump.
 void CpuThreadMain() {
   bool ok = false;
   std::string why = "CPU thread did not start";
+  std::atomic<bool> stop_affinity_watch{false};
+  std::thread affinity_watch;
   if (VMManager::Internal::CPUThreadInitialize()) {
+    affinity_watch = std::thread(WatchCpuThreadAffinity, static_cast<pid_t>(syscall(SYS_gettid)), &stop_affinity_watch);
     VMManager::ApplySettings();
     GSDumpReplayer::SetIsDumpRunner(true);
 
     VMBootParameters params;
-    params.filename = "gt4gs-inprocess";  // only a name: the VMManager hook routes it to the stream replayer
+    const bool parity = !s_parity_dump_path.empty();
+    params.filename = parity ? s_parity_dump_path : "gt4gs-inprocess";
     params.disable_achievements_hardcore_mode = true;
 
     Error boot_error;
     const VMBootResult result = VMManager::Initialize(params, &boot_error);
     if (result == VMBootResult::StartupSuccess) {
+      const u32 expected_parity_frames = parity ? GSDumpReplayer::GetDumpFrameCount() : 0;
+      if (parity) {
+        s_parity_expected_frames = expected_parity_frames;
+        s_parity_frame = 0;
+        s_parity_hashes = 0;
+        GSDumpReplayer::SetLoopCount(1);
+        GSDumpReplayer::SetPacketHook(HashParityFrame);
+        LogLine("GS parity start expected_frames=%u", expected_parity_frames);
+      }
       ok = true;
       s_booted.store(true);
       {
@@ -295,9 +434,16 @@ void CpuThreadMain() {
       }
       s_boot_cv.notify_all();
 
-      VMManager::SetState(VMState::Running);
-      if (g_gs_device) g_gs_device->SetGPUTimingEnabled(true);
-      while (VMManager::GetState() == VMState::Running) VMManager::Execute();
+      if (!parity || expected_parity_frames != 0) {
+        VMManager::SetState(VMState::Running);
+        if (!parity && g_gs_device) g_gs_device->SetGPUTimingEnabled(true);
+        while (VMManager::GetState() == VMState::Running) VMManager::Execute();
+      }
+      if (parity) {
+        GSDumpReplayer::SetPacketHook(nullptr);
+        LogLine("GS parity end expected_frames=%u observed_frames=%u hashed_frames=%u",
+                expected_parity_frames, s_parity_frame, s_parity_hashes);
+      }
       VMManager::Shutdown(false);
       LogLine("GS session ended: %llu frames", static_cast<unsigned long long>(GetFrameNumber()));
     } else {
@@ -308,6 +454,8 @@ void CpuThreadMain() {
     why = "CPU thread initialization failed";
   }
 
+  stop_affinity_watch.store(true);
+  if (affinity_watch.joinable()) affinity_watch.join();
   VMManager::Internal::CPUThreadShutdown();
   if (!ok) {
     {
@@ -722,6 +870,32 @@ int gt4gs_start(const Gt4gsStartInfo *info) {
       }
       break;
   }
+  const char *const malisx2 = std::getenv("GT4_GS_MALISX2");
+  if (malisx2 && std::strcmp(malisx2, "1") == 0) {
+#if defined(ARMSX2_USE_ADRENOTOOLS)
+    Dl_info library{};
+    const bool located = dladdr(&s_started, &library) != 0 && library.dli_fname;
+    if (!located || renderer != GSRendererType::VK) {
+      s_error_text = "malisx2 requires Vulkan and an extracted GT4GS library";
+      return -1;
+    }
+    const std::string directory(Path::GetDirectory(library.dli_fname));
+    if (directory.empty() || directory.find('!') != std::string::npos) {
+      s_error_text = "malisx2 requires extracted APK native libraries";
+      return -1;
+    }
+    Vulkan::SetCustomDriverPath(directory.c_str(), "libvulkan_malisx2.so", nullptr, directory.c_str(), true);
+    LogLine("Vulkan: malisx2 requested (required)");
+#else
+    s_error_text = "malisx2 requires a GT4GS build with custom Vulkan driver support";
+    return -1;
+#endif
+  }
+#if defined(ARMSX2_USE_ADRENOTOOLS)
+  else {
+    Vulkan::SetCustomDriverPath(nullptr, nullptr, nullptr, nullptr, false);
+  }
+#endif
   s_settings.SetIntValue("EmuCore/GS", "Renderer", static_cast<int>(renderer));
   switch (renderer) {
     case GSRendererType::VK: s_renderer_name = "Vulkan"; break;
@@ -729,7 +903,23 @@ int gt4gs_start(const Gt4gsStartInfo *info) {
     default: s_renderer_name = "OpenGL ES"; break;
   }
 
-  s_source = std::make_unique<QueueSource>(s_serial);
+  const bool queue_timing = s_settings.GetBoolValue("GT4GS", "QueueTiming", false);
+  s_pin_cpu_thread.store(s_settings.GetBoolValue("GT4GS", "PinCpuThread", false));
+  s_pin_vu1_thread.store(s_settings.GetBoolValue("GT4GS", "PinVu1Thread", false));
+  const std::uint32_t frames_in_flight = s_settings.GetStringValue("GT4GS", "FramesInFlight") == "3"
+                                           ? 3 : QueueSource::kDefaultFramesInFlight;
+  s_parity_dump_path.clear();
+  const char *const parity = std::getenv("GT4_GS_PARITY_REPLAY");
+  if (parity && std::strcmp(parity, "1") == 0) {
+    s_parity_dump_path = Path::Combine(s_data_root, "gt4-parity-input.gs.zst");
+    s_source.reset();
+    s_stopping.store(false);
+    LogLine("GS parity input: %s", s_parity_dump_path.c_str());
+  } else {
+    s_source = std::make_unique<QueueSource>(s_serial, queue_timing, frames_in_flight);
+    LogLine("graphics transport frames in flight: %" PRIu32, frames_in_flight);
+    if (queue_timing) LogLine("queue timing enabled (60 posted VSyncs per report)");
+  }
   SetStream(s_source.get(), s_renderer_name.c_str(), kVersion);
 
   gt4gs::host::SetNativeWindow(info->native_window, info->surface_width, info->surface_height);
@@ -799,6 +989,7 @@ void gt4gs_privileged(uint32_t address, uint64_t value) {
 void gt4gs_vsync(int odd_field) {
   if (s_source == nullptr) return;
   s_source->PushVsync(odd_field != 0);
+  if (const auto timing = s_source->TakeTimingWindow()) LogQueueTiming(*timing);
 }
 
 int gt4gs_read_fifo(void *data, uint32_t qwords) {
@@ -834,12 +1025,14 @@ void gt4gs_display_aspect(int fill, uint32_t ratio_millionths) {
 }
 
 void gt4gs_finish(void) {
-  if (!s_started.load() || s_finished.load()) {
-    s_started.store(false);
-    return;
-  }
+  if (!s_started.load()) return;
   LogLine("finishing");
-  if (s_source != nullptr) s_source->PushShutdown();
+  if (!s_finished.load()) {
+    if (s_source != nullptr)
+      s_source->PushShutdown();
+    else
+      s_stopping.store(true);
+  }
   if (s_cpu_thread.joinable()) s_cpu_thread.join();
   s_started.store(false);
   LogLine("finished");

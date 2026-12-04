@@ -9,6 +9,8 @@
 #include "GS/GSPerfMon.h"
 #include "GS/GSUtil.h"
 #include "GS/Renderers/Vulkan/GSDeviceVK.h"
+#include "GS/Renderers/Vulkan/GSVulkanWaitTiming.h"
+#include "GS/Renderers/Vulkan/GSVulkanGPUFrameTiming.h"
 #include "GS/Renderers/Vulkan/GSLsfg.h"
 #include "GS/Renderers/Vulkan/VKBuilders.h"
 #include "GS/Renderers/Vulkan/VKShaderCache.h"
@@ -197,9 +199,19 @@ GSDeviceVK::GSDeviceVK()
 #endif
 
 	std::memset(&m_pipeline_selector, 0, sizeof(m_pipeline_selector));
-	if (g_gs_measurement_overrides.readback_kick_passes != 0)
+	u32 readback_kick_passes = g_gs_measurement_overrides.readback_kick_passes;
+#ifdef __ANDROID__
+	if (const char* value = std::getenv("GT4_VULKAN_READBACK_KICK_PASSES"); value && *value)
 	{
-		m_readback_kick_passes = g_gs_measurement_overrides.readback_kick_passes;
+		if (const auto passes = StringUtil::FromChars<u32>(value); passes && *passes > 0)
+			readback_kick_passes = *passes;
+		else
+			Console.Warning("VK: ignoring invalid GT4_VULKAN_READBACK_KICK_PASSES");
+	}
+#endif
+	if (readback_kick_passes != 0)
+	{
+		m_readback_kick_passes = readback_kick_passes;
 		Console.WriteLn("VK: measurement override: readback kick after %u unsubmitted render passes", m_readback_kick_passes);
 	}
 }
@@ -534,6 +546,13 @@ bool GSDeviceVK::SelectDeviceExtensions(ExtensionList* extension_list, bool enab
 
 	if (enable_surface && !SupportsExtension(VK_KHR_SWAPCHAIN_EXTENSION_NAME, true))
 		return false;
+#ifdef __ANDROID__
+	m_optional_extensions.vk_google_display_timing = enable_surface && GSVulkanGPUFrameTiming::DisplayTimingRequested() &&
+		SupportsExtension(VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME, false);
+	if (GSVulkanGPUFrameTiming::DisplayTimingRequested())
+		Console.WriteLn("VK: display timing requested, extension %s",
+			m_optional_extensions.vk_google_display_timing ? "enabled" : "unavailable");
+#endif
 
 	// Required extensions.
 	for (const char* extension_name : s_required_device_extensions)
@@ -1057,6 +1076,23 @@ bool GSDeviceVK::CreateDevice(VkSurfaceKHR surface, bool enable_validation_layer
 		m_gpu_timing_supported = false;
 		m_spinning_supported = false;
 	}
+
+	m_gpu_pass_traffic_requested = GSVulkanGPUFrameTiming::PassTrafficRequested();
+	m_gpu_renderpass_timing_requested =
+		GSVulkanGPUFrameTiming::RenderPassTimingRequested() || m_gpu_pass_traffic_requested;
+	m_gpu_scene_timing_requested =
+		!m_gpu_renderpass_timing_requested && GSVulkanGPUFrameTiming::SceneTimingRequested();
+	m_gpu_pass_timing_requested = GSVulkanGPUFrameTiming::PassTimingRequested() ||
+		m_gpu_scene_timing_requested || m_gpu_renderpass_timing_requested;
+	if (GSVulkanGPUFrameTiming::Requested() || m_optional_extensions.vk_google_display_timing || m_gpu_pass_timing_requested)
+	{
+		m_gpu_frame_timing_enabled = m_gpu_timing_supported;
+		m_gpu_timestamp_valid_bits = queue_family_properties[m_graphics_queue_family_index].timestampValidBits;
+		__android_log_print(ANDROID_LOG_INFO, GSVulkanGPUFrameTiming::kLogTag,
+			"gpu_config enabled=%u valid_bits=%u timestamp_period_ns=%.9g",
+			static_cast<unsigned>(m_gpu_frame_timing_enabled), m_gpu_timestamp_valid_bits,
+			static_cast<double>(m_device_properties.limits.timestampPeriod));
+	}
 #endif
 
 	if (m_spinning_supported)
@@ -1220,6 +1256,10 @@ bool GSDeviceVK::ProcessDeviceExtensions()
 		const VkTimeDomainEXT* end = &time_domains[count];
 		if (std::find(begin, end, VK_TIME_DOMAIN_DEVICE_EXT) == end)
 			m_optional_extensions.vk_ext_calibrated_timestamps = false;
+#ifdef __ANDROID__
+		m_display_monotonic_calibration = m_optional_extensions.vk_ext_calibrated_timestamps &&
+			std::find(begin, end, VK_TIME_DOMAIN_CLOCK_MONOTONIC_EXT) != end;
+#endif
 		VkTimeDomainEXT preferred_types[] = {
 #ifdef _WIN32
 			VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_EXT,
@@ -1456,6 +1496,34 @@ bool GSDeviceVK::CreateGlobalDescriptorPool()
 			return false;
 		}
 	}
+
+#ifdef __ANDROID__
+	if (m_gpu_frame_timing_enabled && m_gpu_pass_timing_requested)
+	{
+		const VkQueryPoolCreateInfo query_create_info = {VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, nullptr, 0,
+			VK_QUERY_TYPE_TIMESTAMP, NUM_COMMAND_BUFFERS * GPU_PASS_MARKERS, 0};
+		const VkResult pass_result = vkCreateQueryPool(m_device, &query_create_info, nullptr, &m_gpu_pass_query_pool);
+		if (pass_result != VK_SUCCESS)
+			m_gpu_pass_query_pool = VK_NULL_HANDLE;
+		__android_log_print(ANDROID_LOG_INFO, GSVulkanGPUFrameTiming::kLogTag,
+			"gpu_pass_config enabled=%u limit=%u copy_budget=%u",
+			static_cast<unsigned>(m_gpu_pass_query_pool != VK_NULL_HANDLE), GPU_PASS_MARKERS, GPU_PASS_COPY_BUDGET);
+	}
+	if (m_gpu_frame_timing_enabled && (m_gpu_scene_timing_requested || m_gpu_renderpass_timing_requested))
+	{
+		const VkQueryPoolCreateInfo info = {VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, nullptr, 0,
+			VK_QUERY_TYPE_TIMESTAMP, NUM_COMMAND_BUFFERS * GPU_SCENE_MARKERS, 0};
+		if (vkCreateQueryPool(m_device, &info, nullptr, &m_gpu_scene_query_pool) != VK_SUCCESS)
+			m_gpu_scene_query_pool = VK_NULL_HANDLE;
+		__android_log_print(ANDROID_LOG_INFO, GSVulkanGPUFrameTiming::kLogTag,
+			"%s enabled=%u sample_period=%u sample_limit=%u",
+			m_gpu_renderpass_timing_requested ? "gpu_renderpass_config" : "gpu_scene_config",
+			static_cast<unsigned>(m_gpu_scene_query_pool != VK_NULL_HANDLE),
+			m_gpu_renderpass_timing_requested ? GSVulkanGPUFrameTiming::kRenderPassSamplePeriod :
+				GSVulkanGPUFrameTiming::kSceneSamplePeriod,
+			GPU_SCENE_SAMPLES);
+	}
+#endif
 
 	if (m_gpu_pipeline_statistics_supported)
 	{
@@ -1807,11 +1875,403 @@ std::vector<std::string> GSDeviceVK::GetExtendedStats() const
 	return lines;
 }
 
+#ifdef __ANDROID__
+GSDeviceVK::GpuSceneScope::GpuSceneScope(GSDeviceVK& device, GpuSceneStage stage, bool eligible)
+	: m_owner(device)
+{
+	if (!eligible || !device.m_gpu_scene_timing_requested || device.m_gpu_scene_query_pool == VK_NULL_HANDLE)
+		return;
+
+	FrameResources& resources = device.m_frame_resources[device.m_current_frame];
+	if (resources.timestamp_query_state != QueryState::Querying)
+		return;
+
+	++resources.gpu_scene_seen[static_cast<size_t>(stage)];
+	if (!GSVulkanGPUFrameTiming::SampleSceneOperation(++device.m_gpu_scene_op_ordinal))
+		return;
+	const u32 sample = device.StartGpuSceneSample(resources);
+	if (sample == GPU_SCENE_SAMPLES)
+		return;
+
+	resources.gpu_scene_samples[sample] = stage;
+	m_end_query = device.m_current_frame * GPU_SCENE_MARKERS + 2 * sample + 1;
+	m_active = true;
+}
+
+GSDeviceVK::GpuSceneScope::~GpuSceneScope()
+{
+	// The sampled call sites only record commands. They never submit a buffer inside a scope.
+	if (m_active)
+		vkCmdWriteTimestamp(m_owner.GetCurrentCommandBuffer(), VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+			m_owner.m_gpu_scene_query_pool, m_end_query);
+}
+
+u32 GSDeviceVK::StartGpuSceneSample(FrameResources& resources)
+{
+	if (resources.gpu_scene_count >= GPU_SCENE_SAMPLES)
+	{
+		++resources.gpu_scene_missed;
+		return GPU_SCENE_SAMPLES;
+	}
+
+	const u32 sample = resources.gpu_scene_count++;
+	vkCmdWriteTimestamp(GetCurrentCommandBuffer(), VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+		m_gpu_scene_query_pool, m_current_frame * GPU_SCENE_MARKERS + 2 * sample);
+	return sample;
+}
+
+void GSDeviceVK::BeginGpuRenderPassTiming()
+{
+	if (!m_gpu_renderpass_timing_requested || m_gpu_scene_query_pool == VK_NULL_HANDLE)
+		return;
+
+	FrameResources& resources = m_frame_resources[m_current_frame];
+	if (resources.timestamp_query_state != QueryState::Querying)
+		return;
+
+	resources.gpu_renderpass_active = true;
+	resources.gpu_renderpass_ordinary_draw = false;
+	resources.gpu_renderpass_feedback_draw = false;
+	resources.gpu_renderpass_declared_seen += m_current_framebuffer_feedback_loop != FeedbackLoopFlag_None;
+	resources.gpu_renderpass_sample_slot = GPU_SCENE_SAMPLES;
+	if (!GSVulkanGPUFrameTiming::SampleSceneOperation(
+			++m_gpu_scene_op_ordinal, GSVulkanGPUFrameTiming::kRenderPassSamplePeriod))
+		return;
+
+	const u32 sample = StartGpuSceneSample(resources);
+	resources.gpu_renderpass_sample_slot = sample;
+	if (sample == GPU_SCENE_SAMPLES || !m_gpu_pass_traffic_requested)
+		return;
+
+	GpuPassTrafficSample& traffic = resources.gpu_pass_traffic[sample];
+	traffic = {};
+	traffic.width = m_current_render_pass_area.width();
+	traffic.height = m_current_render_pass_area.height();
+	traffic.declared_feedback = m_current_framebuffer_feedback_loop != FeedbackLoopFlag_None;
+	const auto it = m_gpu_pass_traffic_policies.find(m_current_render_pass);
+	if (it != m_gpu_pass_traffic_policies.end())
+	{
+		traffic.policy = it->second;
+		traffic.policy_known = true;
+	}
+}
+
+void GSDeviceVK::EndGpuRenderPassTiming(PassCloseReason reason)
+{
+	FrameResources& resources = m_frame_resources[m_current_frame];
+	if (!resources.gpu_renderpass_active)
+		return;
+
+	resources.gpu_renderpass_active = false;
+	GpuSceneStage stage = GpuSceneStage::Utility;
+	if (resources.gpu_renderpass_feedback_draw)
+		stage = resources.gpu_renderpass_ordinary_draw ? GpuSceneStage::Mixed : GpuSceneStage::Feedback;
+	else if (resources.gpu_renderpass_ordinary_draw)
+		stage = GpuSceneStage::Ordinary;
+
+	++resources.gpu_scene_seen[static_cast<size_t>(stage)];
+	const u32 sample = resources.gpu_renderpass_sample_slot;
+	if (sample == GPU_SCENE_SAMPLES)
+		return;
+
+	resources.gpu_scene_samples[sample] = stage;
+	if (m_gpu_pass_traffic_requested)
+		resources.gpu_pass_traffic[sample].reason = reason;
+	vkCmdWriteTimestamp(GetCurrentCommandBuffer(), VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+		m_gpu_scene_query_pool, m_current_frame * GPU_SCENE_MARKERS + 2 * sample + 1);
+}
+
+void GSDeviceVK::RecordGpuFeedbackBatch(const GSHWDrawConfig& config, const GSHWDrawConfig::PSSelector& ps,
+	const GSHWDrawConfig::BlendState& blend, bool full_barrier, u32 batches, bool color, bool depth)
+{
+	FrameResources& resources = m_frame_resources[m_current_frame];
+	const u32 sample = resources.gpu_renderpass_sample_slot;
+	if (!resources.gpu_renderpass_active || sample == GPU_SCENE_SAMPLES)
+		return;
+
+	GpuPassTrafficSample& traffic = resources.gpu_pass_traffic[sample];
+	if (full_barrier)
+	{
+		++traffic.full_barrier_draws;
+		traffic.full_barrier_subdraws += batches;
+	}
+	else
+		++traffic.one_barrier_draws;
+
+	// IssueBarriers emits one Vulkan call per bound feedback attachment per batch.
+	traffic.color_barrier_calls += color ? batches : 0;
+	traffic.depth_barrier_calls += depth ? batches : 0;
+
+	if (!full_barrier || batches < 2)
+		return;
+
+	// Record the bound shader's blend selectors and other color feedback uses.
+	const u32 shader_state = ps.blend_a | (ps.blend_b << 2) | (ps.blend_c << 4) | (ps.blend_d << 6) |
+		(ps.blend_mix << 8) | (ps.blend_hw << 10) | (ps.pabe << 13) | (ps.a_masked << 14) |
+		(ps.tex_is_fb << 15) | (ps.fbmask << 16) | (ps.date << 17) | (static_cast<u32>(ps.afail) << 21);
+	// TASK-220's dominant feedback draw has destination-alpha test 5 and blend A/B/C/D = 0/2/1/1.
+	if (shader_state == 0x0a0058 && blend.key == 0 && color && !depth &&
+		config.traffic_primitive_class == GS_TRIANGLE_CLASS)
+	{
+		traffic.dominant_triangle_bounds.aggregate_hits += config.traffic_triangle_bounds.aggregate_hits;
+		traffic.dominant_triangle_bounds.disjoint += config.traffic_triangle_bounds.disjoint;
+		traffic.dominant_triangle_bounds.capped += config.traffic_triangle_bounds.capped;
+	}
+	for (GpuSplitDrawState& state : traffic.split_states)
+	{
+		if (state.draws == 0)
+		{
+			state = {shader_state, blend.key, 1, batches, config.traffic_primitive_class, config.traffic_preliminary_overlap};
+			return;
+		}
+		if (state.shader_state == shader_state && state.fixed_blend == blend.key &&
+			state.primitive_class == config.traffic_primitive_class && state.preliminary_overlap == config.traffic_preliminary_overlap)
+		{
+			++state.draws;
+			state.subdraws += batches;
+			return;
+		}
+	}
+	++traffic.unclassified_split_draws;
+	traffic.unclassified_split_subdraws += batches;
+}
+
+void GSDeviceVK::LogGpuPassTraffic(const FrameResources& resources, u32 sample, double gpu_ns) const
+{
+	const GpuPassTrafficSample& traffic = resources.gpu_pass_traffic[sample];
+	const RenderPassCacheKey& policy = traffic.policy;
+	const auto color = static_cast<VkFormat>(policy.color_format);
+	const auto depth = static_cast<VkFormat>(policy.depth_format);
+	const bool has_color = traffic.policy_known && color != VK_FORMAT_UNDEFINED;
+	const bool has_depth = traffic.policy_known && depth != VK_FORMAT_UNDEFINED && depth != VK_FORMAT_S8_UINT;
+	const bool has_stencil = traffic.policy_known && (depth == VK_FORMAT_S8_UINT ||
+		depth == VK_FORMAT_D16_UNORM_S8_UINT || depth == VK_FORMAT_D24_UNORM_S8_UINT || depth == VK_FORMAT_D32_SFLOAT_S8_UINT);
+	constexpr std::array stage_names{"ordinary", "feedback", "target", "mixed", "utility"};
+	static_assert(stage_names.size() == static_cast<size_t>(GpuSceneStage::Count));
+	fmt::memory_buffer split_states;
+	for (const GpuSplitDrawState& state : traffic.split_states)
+	{
+		if (state.draws == 0)
+			break;
+		fmt::format_to(std::back_inserter(split_states), "{}{}:{}:{:x}:{:x}:{}:{}", split_states.size() ? "," : "",
+			state.primitive_class, state.preliminary_overlap, state.shader_state, state.fixed_blend, state.draws, state.subdraws);
+	}
+	if (split_states.size() == 0)
+		split_states.push_back('-');
+	split_states.push_back('\0');
+
+	fmt::memory_buffer ordinary_states;
+	for (const GpuOrdinaryDrawState& state : traffic.ordinary_states)
+	{
+		if (state.draws == 0)
+			break;
+		fmt::format_to(std::back_inserter(ordinary_states), "{}{:x}:{}:{}", ordinary_states.size() ? "," : "",
+			state.key, state.draws, state.indices);
+	}
+	if (ordinary_states.size() == 0)
+		ordinary_states.push_back('-');
+	ordinary_states.push_back('\0');
+
+	constexpr std::array reasons{
+		"other", "submit", "target_change", "feedback_change", "layout_transition", "copy", "pass_replaced", "present"};
+	__android_log_print(ANDROID_LOG_INFO, GSVulkanGPUFrameTiming::kLogTag,
+		"gpu_pass_traffic frame=%" PRIu64 " submit=%" PRIu64 " stage=%s gpu_ns=%.1f width=%u height=%u"
+		" color_format=%d depth_format=%d color_load=%d color_store=%d depth_load=%d depth_store=%d"
+		" stencil_load=%d stencil_store=%d declared_feedback=%u close=%s"
+		" one_barrier_draws=%u full_barrier_draws=%u full_barrier_subdraws=%u color_barrier_calls=%u depth_barrier_calls=%u"
+		" split_states=%s unclassified_split_draws=%u unclassified_split_subdraws=%u"
+		" dominant_bound_hits=%u dominant_bound_disjoint=%u dominant_bound_capped=%u"
+		" ordinary_states=%s unclassified_ordinary_draws=%u unclassified_ordinary_indices=%" PRIu64,
+		resources.gpu_timing_frame, resources.fence_counter,
+		stage_names[static_cast<size_t>(resources.gpu_scene_samples[sample])], gpu_ns, traffic.width, traffic.height,
+		traffic.policy_known ? static_cast<int>(color) : -1, traffic.policy_known ? static_cast<int>(depth) : -1,
+		has_color ? static_cast<int>(policy.color_load_op) : -1, has_color ? static_cast<int>(policy.color_store_op) : -1,
+		has_depth ? static_cast<int>(policy.depth_load_op) : -1, has_depth ? static_cast<int>(policy.depth_store_op) : -1,
+		has_stencil ? static_cast<int>(policy.stencil_load_op) : -1,
+		has_stencil ? static_cast<int>(policy.stencil_store_op) : -1,
+		static_cast<unsigned>(traffic.declared_feedback), reasons[static_cast<size_t>(traffic.reason)],
+		traffic.one_barrier_draws, traffic.full_barrier_draws, traffic.full_barrier_subdraws,
+		traffic.color_barrier_calls, traffic.depth_barrier_calls, split_states.data(),
+		traffic.unclassified_split_draws, traffic.unclassified_split_subdraws,
+		traffic.dominant_triangle_bounds.aggregate_hits, traffic.dominant_triangle_bounds.disjoint,
+		traffic.dominant_triangle_bounds.capped, ordinary_states.data(),
+		traffic.unclassified_ordinary_draws, traffic.unclassified_ordinary_indices);
+}
+
+void GSDeviceVK::ReadGpuScene(u32 index, const std::array<u64, 2>& bounds)
+{
+	if (m_gpu_scene_query_pool == VK_NULL_HANDLE)
+		return;
+
+	const FrameResources& resources = m_frame_resources[index];
+	u32 missed = resources.gpu_scene_missed;
+	const u32 count = resources.gpu_scene_count;
+	std::array<u64, static_cast<size_t>(GpuSceneStage::Count)> totals{};
+	std::array<u32, static_cast<size_t>(GpuSceneStage::Count)> sampled{};
+	std::array<u64, GPU_SCENE_MARKERS> ticks;
+	const u32 query_count = 2 * count;
+	const double period = static_cast<double>(m_device_properties.limits.timestampPeriod);
+	if (count && vkGetQueryPoolResults(m_device, m_gpu_scene_query_pool, index * GPU_SCENE_MARKERS,
+		query_count, query_count * sizeof(u64), ticks.data(), sizeof(u64), VK_QUERY_RESULT_64_BIT) != VK_SUCCESS)
+	{
+		missed += count;
+	}
+	else
+	{
+		const u64 span = GSVulkanGPUFrameTiming::TickDelta(bounds[0], bounds[1], m_gpu_timestamp_valid_bits);
+		u64 last_end = 0;
+		for (u32 i = 0; i < count; ++i)
+		{
+			const u64 begin = GSVulkanGPUFrameTiming::TickDelta(bounds[0], ticks[i * 2], m_gpu_timestamp_valid_bits);
+			const u64 end = GSVulkanGPUFrameTiming::TickDelta(bounds[0], ticks[i * 2 + 1], m_gpu_timestamp_valid_bits);
+			if (begin < last_end || end < begin || end > span)
+			{
+				++missed;
+				continue;
+			}
+			const size_t stage = static_cast<size_t>(resources.gpu_scene_samples[i]);
+			totals[stage] += end - begin;
+			++sampled[stage];
+			if (m_gpu_pass_traffic_requested)
+				LogGpuPassTraffic(resources, i, (end - begin) * period);
+			last_end = end;
+		}
+	}
+
+	if (m_gpu_renderpass_timing_requested)
+	{
+		const size_t ordinary = static_cast<size_t>(GpuSceneStage::Ordinary);
+		const size_t feedback = static_cast<size_t>(GpuSceneStage::Feedback);
+		const size_t mixed = static_cast<size_t>(GpuSceneStage::Mixed);
+		const size_t utility = static_cast<size_t>(GpuSceneStage::Utility);
+		const auto& seen = resources.gpu_scene_seen;
+		__android_log_print(ANDROID_LOG_INFO, GSVulkanGPUFrameTiming::kLogTag,
+			"gpu_renderpass frame=%" PRIu64 " submit=%" PRIu64
+			" ordinary_ns=%.1f feedback_ns=%.1f mixed_ns=%.1f utility_ns=%.1f"
+			" ordinary_seen=%u ordinary_sampled=%u feedback_seen=%u feedback_sampled=%u"
+			" mixed_seen=%u mixed_sampled=%u utility_seen=%u utility_sampled=%u feedback_declared_seen=%u"
+			" marker_missed=%u",
+			resources.gpu_timing_frame, resources.fence_counter, totals[ordinary] * period, totals[feedback] * period,
+			totals[mixed] * period, totals[utility] * period, seen[ordinary], sampled[ordinary], seen[feedback],
+			sampled[feedback], seen[mixed], sampled[mixed], seen[utility], sampled[utility],
+			resources.gpu_renderpass_declared_seen, missed);
+		return;
+	}
+
+	__android_log_print(ANDROID_LOG_INFO, GSVulkanGPUFrameTiming::kLogTag,
+		"gpu_scene frame=%" PRIu64 " submit=%" PRIu64 " ordinary_ns=%.1f feedback_ns=%.1f target_ns=%.1f"
+		" ordinary_seen=%u ordinary_sampled=%u feedback_seen=%u feedback_sampled=%u target_seen=%u target_sampled=%u"
+		" marker_missed=%u",
+		resources.gpu_timing_frame, resources.fence_counter, totals[0] * period, totals[1] * period, totals[2] * period,
+		resources.gpu_scene_seen[0], sampled[0], resources.gpu_scene_seen[1], sampled[1],
+		resources.gpu_scene_seen[2], sampled[2], missed);
+}
+
+GSDeviceVK::GpuPassScope::GpuPassScope(GSDeviceVK& device, GpuPass stage)
+	: m_owner(device), m_previous(device.m_gpu_pass)
+{
+	if (device.m_gpu_pass_query_pool == VK_NULL_HANDLE || stage == m_previous)
+		return;
+	if (stage == GpuPass::Copy)
+	{
+		FrameResources& resources = device.m_frame_resources[device.m_current_frame];
+		if (resources.gpu_pass_copies >= GPU_PASS_COPY_BUDGET)
+		{
+			++resources.gpu_pass_copies_skipped;
+			return;
+		}
+		++resources.gpu_pass_copies;
+	}
+	m_active = true;
+	device.SetGpuPass(stage);
+}
+
+GSDeviceVK::GpuPassScope::~GpuPassScope()
+{
+	if (m_active)
+		m_owner.SetGpuPass(m_previous);
+}
+
+void GSDeviceVK::SetGpuPass(GpuPass stage)
+{
+	if (m_gpu_pass_query_pool == VK_NULL_HANDLE || stage == m_gpu_pass)
+		return;
+	m_gpu_pass = stage;
+	FrameResources& resources = m_frame_resources[m_current_frame];
+	if (resources.timestamp_query_state != QueryState::Querying || resources.gpu_pass_capped)
+		return;
+	const u32 marker = resources.gpu_pass_markers++;
+	// Reserve the last marker to start an explicitly unclassified tail.
+	resources.gpu_pass_capped = marker == GPU_PASS_MARKERS - 1;
+	resources.gpu_pass_stages[marker + 1] = resources.gpu_pass_capped ? GpuPass::Unclassified : stage;
+	vkCmdWriteTimestamp(m_current_command_buffer, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, m_gpu_pass_query_pool,
+		m_current_frame * GPU_PASS_MARKERS + marker);
+}
+
+void GSDeviceVK::ReadGpuPasses(u32 index, const std::array<u64, 2>& bounds)
+{
+	if (m_gpu_pass_query_pool == VK_NULL_HANDLE)
+		return;
+	const FrameResources& resources = m_frame_resources[index];
+	const u32 count = resources.gpu_pass_markers;
+	std::array<u64, GPU_PASS_MARKERS> timestamps;
+	if (count != 0 && vkGetQueryPoolResults(m_device, m_gpu_pass_query_pool, index * GPU_PASS_MARKERS, count,
+		count * sizeof(u64), timestamps.data(), sizeof(u64), VK_QUERY_RESULT_64_BIT) != VK_SUCCESS)
+		return;
+
+	std::array<u64, static_cast<size_t>(GpuPass::Count)> totals{};
+	u64 remaining = GSVulkanGPUFrameTiming::TickDelta(bounds[0], bounds[1], m_gpu_timestamp_valid_bits);
+	u64 start = bounds[0];
+	for (u32 i = 0; i <= count; i++)
+	{
+		const u64 end = i < count ? timestamps[i] : bounds[1];
+		const u64 elapsed = GSVulkanGPUFrameTiming::TickDelta(start, end, m_gpu_timestamp_valid_bits);
+		if (elapsed > remaining)
+			return;
+		remaining -= elapsed;
+		totals[static_cast<size_t>(resources.gpu_pass_stages[i])] += elapsed;
+		start = end;
+	}
+
+	const auto ns = [this, &totals](GpuPass stage) {
+		return totals[static_cast<size_t>(stage)] * static_cast<double>(m_device_properties.limits.timestampPeriod);
+	};
+	__android_log_print(ANDROID_LOG_INFO, GSVulkanGPUFrameTiming::kLogTag,
+		"gpu_pass frame=%" PRIu64 " submit=%" PRIu64 " scene_ns=%.1f copy_ns=%.1f merge_ns=%.1f"
+		" deinterlace_ns=%.1f present_ns=%.1f unclassified_ns=%.1f markers=%u copy_skipped=%u capped=%u",
+		resources.gpu_timing_frame, resources.fence_counter, ns(GpuPass::Scene), ns(GpuPass::Copy),
+		ns(GpuPass::Merge), ns(GpuPass::Deinterlace), ns(GpuPass::Present), ns(GpuPass::Unclassified),
+		count, resources.gpu_pass_copies_skipped, static_cast<unsigned>(resources.gpu_pass_capped));
+}
+#endif
+
 void GSDeviceVK::StartGPUTiming(u32 index)
 {
-	if (m_gpu_timing_enabled || m_spin_timer)
+	if (m_gpu_timing_enabled || m_gpu_frame_timing_enabled || m_spin_timer)
 	{
 		FrameResources& resources = m_frame_resources[index];
+#ifdef __ANDROID__
+		if (m_gpu_scene_query_pool != VK_NULL_HANDLE)
+		{
+			resources.gpu_scene_seen.fill(0);
+			resources.gpu_scene_count = 0;
+			resources.gpu_scene_missed = 0;
+			resources.gpu_renderpass_active = false;
+			resources.gpu_renderpass_declared_seen = 0;
+			vkCmdResetQueryPool(resources.command_buffers[1], m_gpu_scene_query_pool,
+				index * GPU_SCENE_MARKERS, GPU_SCENE_MARKERS);
+		}
+		if (m_gpu_pass_query_pool != VK_NULL_HANDLE)
+		{
+			resources.gpu_pass_stages[0] = m_gpu_pass;
+			resources.gpu_pass_markers = 0;
+			resources.gpu_pass_copies = 0;
+			resources.gpu_pass_copies_skipped = 0;
+			resources.gpu_pass_capped = false;
+			vkCmdResetQueryPool(resources.command_buffers[1], m_gpu_pass_query_pool,
+				index * GPU_PASS_MARKERS, GPU_PASS_MARKERS);
+		}
+#endif
 		vkCmdResetQueryPool(resources.command_buffers[1], m_timestamp_query_pool, index * 2, 2);
 		vkCmdWriteTimestamp(
 			resources.command_buffers[1], VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, m_timestamp_query_pool, index * 2);
@@ -1823,7 +2283,7 @@ void GSDeviceVK::EndGPUTiming(u32 index)
 {
 	FrameResources& resources = m_frame_resources[index];
 
-	const bool wants_timestamp = m_gpu_timing_enabled || m_spin_timer;
+	const bool wants_timestamp = m_gpu_timing_enabled || m_gpu_frame_timing_enabled || m_spin_timer;
 
 	if (wants_timestamp && resources.timestamp_query_state == QueryState::Querying)
 	{
@@ -1837,7 +2297,7 @@ void GSDeviceVK::ReadGPUTiming(u32 index)
 {
 	FrameResources& resources = m_frame_resources[index];
 
-	const bool wants_timestamps = m_gpu_timing_enabled || resources.spin_id >= 0;
+	const bool wants_timestamps = m_gpu_timing_enabled || m_gpu_frame_timing_enabled || resources.spin_id >= 0;
 
 	if (wants_timestamps && resources.timestamp_query_state == QueryState::Ready)
 	{
@@ -1847,6 +2307,44 @@ void GSDeviceVK::ReadGPUTiming(u32 index)
 				sizeof(u64) * timestamps.size(), timestamps.data(), sizeof(u64), VK_QUERY_RESULT_64_BIT);
 		if (res == VK_SUCCESS)
 		{
+#ifdef __ANDROID__
+			if (m_gpu_frame_timing_enabled && resources.gpu_timing_submit_ns != 0)
+			{
+				const u64 elapsed_ticks = GSVulkanGPUFrameTiming::TickDelta(
+					timestamps[0], timestamps[1], m_gpu_timestamp_valid_bits);
+				const double gpu_ns = elapsed_ticks * static_cast<double>(m_device_properties.limits.timestampPeriod);
+				u64 gpu_end_ns = 0;
+				u64 deviation_ns = 0;
+				if (resources.gpu_timing_ends_frame && m_optional_extensions.vk_google_display_timing &&
+					m_display_monotonic_calibration && vkGetCalibratedTimestampsEXT)
+				{
+					const VkCalibratedTimestampInfoEXT domains[] = {
+						{VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_EXT, nullptr, VK_TIME_DOMAIN_DEVICE_EXT},
+						{VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_EXT, nullptr, VK_TIME_DOMAIN_CLOCK_MONOTONIC_EXT},
+					};
+					u64 reference[2]{};
+					u64 max_deviation = 0;
+					if (vkGetCalibratedTimestampsEXT(m_device, 2, domains, reference, &max_deviation) == VK_SUCCESS)
+					{
+						gpu_end_ns = GSVulkanGPUFrameTiming::GpuEndMonotonicNs(timestamps[1], reference[0], reference[1],
+							resources.gpu_timing_submit_ns, max_deviation, m_gpu_timestamp_valid_bits,
+							m_device_properties.limits.timestampPeriod);
+						if (gpu_end_ns != 0)
+							deviation_ns = max_deviation;
+					}
+				}
+				// The query pair brackets the draw buffer. The optional upload buffer precedes it.
+				__android_log_print(ANDROID_LOG_INFO, GSVulkanGPUFrameTiming::kLogTag,
+					"gpu_submit frame=%" PRIu64 " submit=%" PRIu64 " cpu_submit_ns=%" PRIu64
+					" gpu_begin_tick=%" PRIu64 " gpu_end_tick=%" PRIu64 " gpu_ns=%.1f ends_frame=%u init=%u"
+					" gpu_end_monotonic_ns=%" PRIu64 " gpu_end_deviation_ns=%" PRIu64,
+					resources.gpu_timing_frame, resources.fence_counter, resources.gpu_timing_submit_ns,
+					timestamps[0], timestamps[1], gpu_ns, static_cast<unsigned>(resources.gpu_timing_ends_frame),
+					static_cast<unsigned>(resources.init_buffer_used), gpu_end_ns, deviation_ns);
+				ReadGpuPasses(index, timestamps);
+				ReadGpuScene(index, timestamps);
+			}
+#endif
 			// if we didn't write the timestamp at the start of the cmdbuffer (just enabled timing), the first TS will be zero
 			if (timestamps[0] > 0 && m_gpu_timing_enabled)
 			{
@@ -1954,7 +2452,9 @@ void GSDeviceVK::ReportDeviceFault()
 void GSDeviceVK::WaitForCommandBufferCompletion(u32 index)
 {
 	// Wait for this command buffer to be completed.
-	const VkResult res = vkWaitForFences(m_device, 1, &m_frame_resources[index].fence, VK_TRUE, UINT64_MAX);
+	const VkResult res = GSVulkanWaitTiming::Measure("fence_frame", [&] {
+		return vkWaitForFences(m_device, 1, &m_frame_resources[index].fence, VK_TRUE, UINT64_MAX);
+	});
 	if (res != VK_SUCCESS)
 	{
 		LOG_VULKAN_ERROR(res, "vkWaitForFences failed: ");
@@ -2097,15 +2597,33 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 	// on the write-combined road -- each of these six calls returns on a compare.
 	FlushStreamRingWrites();
 
-	res = vkQueueSubmit(m_graphics_queue, 1, &submit_info, resources.fence);
+#ifdef __ANDROID__
+	if (m_gpu_frame_timing_enabled)
+	{
+		resources.gpu_timing_frame = m_gpu_timing_frame;
+		resources.gpu_timing_ends_frame = present_swap_chain != nullptr;
+		resources.gpu_timing_submit_ns = GSVulkanWaitTiming::MonotonicNanoseconds();
+	}
+#endif
+	res = GSVulkanWaitTiming::Measure("submit_graphics", [&] {
+		return vkQueueSubmit(m_graphics_queue, 1, &submit_info, resources.fence);
+	});
 	if (res != VK_SUCCESS)
 	{
 		LOG_VULKAN_ERROR(res, "vkQueueSubmit failed: ");
 		if (res == VK_ERROR_DEVICE_LOST)
 			ReportDeviceFault();
 		m_last_submit_failed = true;
+#ifdef __ANDROID__
+		resources.gpu_timing_submit_ns = 0;
+#endif
 		return;
 	}
+
+#ifdef __ANDROID__
+	if (m_gpu_frame_timing_enabled && resources.gpu_timing_ends_frame)
+		++m_gpu_timing_frame;
+#endif
 
 	if (spin_cycles != 0)
 		SubmitSpinCommand(m_current_frame, spin_cycles);
@@ -2129,15 +2647,57 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 			return;
 		}
 
-		const VkPresentInfoKHR present_info = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, nullptr, 1,
+		VkPresentInfoKHR present_info = {VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, nullptr, 1,
 			present_swap_chain->GetRenderingFinishedSemaphorePtr(), 1, present_swap_chain->GetSwapChainPtr(),
 			present_swap_chain->GetCurrentImageIndexPtr(), nullptr};
+#ifdef __ANDROID__
+		const bool display_timing = m_optional_extensions.vk_google_display_timing && vkGetPastPresentationTimingGOOGLE;
+		const u64 acquire_begin = present_swap_chain->GetDisplayAcquireBegin();
+		const u64 acquire_end = present_swap_chain->GetDisplayAcquireEnd();
+		VkPresentTimeGOOGLE display_time{};
+		VkPresentTimesInfoGOOGLE display_times{VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE};
+		if (display_timing)
+		{
+			display_time.presentID = present_swap_chain->NextDisplayTimingID();
+			// Zero desiredPresentTime labels the present without requesting a schedule.
+			display_times.swapchainCount = 1;
+			display_times.pTimes = &display_time;
+			present_info.pNext = &display_times;
+		}
+#endif
 
 		present_swap_chain->ResetImageAcquireResult();
 
 		const bool stats = VKSwapChain::IsPresentStatsEnabled();
 		const Common::Timer::Value t_present_start = stats ? Common::Timer::GetCurrentValue() : 0;
-		res = vkQueuePresentKHR(m_present_queue, &present_info);
+		res = GSVulkanWaitTiming::Measure("present", [&] {
+#ifdef __ANDROID__
+			if (m_gpu_frame_timing_enabled || display_timing)
+			{
+				const u64 begin_ns = GSVulkanWaitTiming::MonotonicNanoseconds();
+				const VkResult result = vkQueuePresentKHR(m_present_queue, &present_info);
+				const u64 end_ns = GSVulkanWaitTiming::MonotonicNanoseconds();
+				if (m_gpu_frame_timing_enabled)
+				{
+					__android_log_print(ANDROID_LOG_INFO, GSVulkanGPUFrameTiming::kLogTag,
+						"gpu_present frame=%" PRIu64 " submit=%" PRIu64 " begin_ns=%" PRIu64 " end_ns=%" PRIu64 " result=%d",
+						resources.gpu_timing_frame, resources.fence_counter, begin_ns, end_ns, static_cast<int>(result));
+				}
+				if (display_timing)
+				{
+					__android_log_print(ANDROID_LOG_INFO, GSVulkanGPUFrameTiming::kLogTag,
+						"display_present generation=%" PRIu64 " present_id=%u frame=%" PRIu64
+						" submit=%" PRIu64 " begin_ns=%" PRIu64 " end_ns=%" PRIu64 " result=%d frame_valid=%u"
+						" acquire_begin_ns=%" PRIu64 " acquire_end_ns=%" PRIu64,
+						present_swap_chain->GetDisplayTimingGeneration(), display_time.presentID,
+						resources.gpu_timing_frame, resources.fence_counter, begin_ns, end_ns, static_cast<int>(result),
+						static_cast<unsigned>(m_gpu_frame_timing_enabled), acquire_begin, acquire_end);
+				}
+				return result;
+			}
+#endif
+			return vkQueuePresentKHR(m_present_queue, &present_info);
+		});
 		if (stats)
 		{
 			const double present_elapsed_ms =
@@ -2160,6 +2720,37 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 		// rebuild with the new pre-rotation next frame. Other SUBOPTIMALs keep the swap chain.
 		if (res == VK_SUBOPTIMAL_KHR && present_swap_chain->HasSurfaceRotationChanged())
 			m_resize_requested = true;
+
+#ifdef __ANDROID__
+		// Android 13 retains ten records and queries those at least five presents old.
+		if (display_timing && display_time.presentID % 4 == 0)
+		{
+			// Query on the same swapchain-owning thread. History returns asynchronously; no wait
+			// or unbounded drain is needed. VK_INCOMPLETE can leave results for the next poll.
+			std::array<VkPastPresentationTimingGOOGLE, 16> history;
+			u32 count = static_cast<u32>(history.size());
+			const VkResult timing_result =
+				vkGetPastPresentationTimingGOOGLE(m_device, present_swap_chain->GetSwapChain(), &count, history.data());
+			if (timing_result == VK_SUCCESS || timing_result == VK_INCOMPLETE)
+			{
+				for (u32 index = 0; index < count; ++index)
+				{
+					const VkPastPresentationTimingGOOGLE& timing = history[index];
+					__android_log_print(ANDROID_LOG_INFO, GSVulkanGPUFrameTiming::kLogTag,
+						"display_actual generation=%" PRIu64 " present_id=%u actual_ns=%" PRIu64
+						" earliest_ns=%" PRIu64 " margin_ns=%" PRIu64,
+						present_swap_chain->GetDisplayTimingGeneration(), timing.presentID, timing.actualPresentTime,
+						timing.earliestPresentTime, timing.presentMargin);
+				}
+			}
+			else
+			{
+				__android_log_print(ANDROID_LOG_WARN, GSVulkanGPUFrameTiming::kLogTag,
+					"display_query generation=%" PRIu64 " result=%d", present_swap_chain->GetDisplayTimingGeneration(),
+					static_cast<int>(timing_result));
+			}
+		}
+#endif
 
 		// Grab the next image as soon as possible, that way we spend less time blocked on the next
 		// submission. Don't care if it fails, we'll deal with that at the presentation call site.
@@ -2611,6 +3202,10 @@ VkRenderPass GSDeviceVK::CreateCachedRenderPass(RenderPassCacheKey key)
 	}
 
 	m_render_pass_cache.emplace(key.key, pass);
+#ifdef __ANDROID__
+	if (m_gpu_pass_traffic_requested)
+		m_gpu_pass_traffic_policies.emplace(pass, key);
+#endif
 	return pass;
 }
 
@@ -2803,7 +3398,9 @@ void GSDeviceVK::WaitForSpinCompletion(u32 index)
 	if (!resources.in_progress)
 		return;
 
-	const VkResult res = vkWaitForFences(m_device, 1, &resources.fence, VK_TRUE, UINT64_MAX);
+	const VkResult res = GSVulkanWaitTiming::Measure("fence_spin", [&] {
+		return vkWaitForFences(m_device, 1, &resources.fence, VK_TRUE, UINT64_MAX);
+	});
 	if (res != VK_SUCCESS)
 	{
 		LOG_VULKAN_ERROR(res, "vkWaitForFences failed: ");
@@ -2910,7 +3507,9 @@ void GSDeviceVK::SubmitSpinCommand(u32 index, u32 cycles)
 		submit_info.pWaitSemaphores = &resources.semaphore;
 		submit_info.pWaitDstStageMask = sema_waits;
 	}
-	vkQueueSubmit(m_spin_queue, 1, &submit_info, resources.fence);
+	GSVulkanWaitTiming::Measure("submit_spin", [&] {
+		return vkQueueSubmit(m_spin_queue, 1, &submit_info, resources.fence);
+	});
 	resources.in_progress = true;
 	resources.cycles = cycles;
 }
@@ -3400,7 +3999,7 @@ void GSDeviceVK::SetVSyncMode(GSVSyncMode mode, bool allow_present_throttle)
 
 GSDevice::PresentResult GSDeviceVK::DoBeginPresent(bool frame_skip)
 {
-	EndRenderPass();
+	EndRenderPass(PassCloseReason::Present);
 
 	// Check if the device was lost.
 	if (m_last_submit_failed)
@@ -3546,6 +4145,9 @@ GSDevice::PresentResult GSDeviceVK::DoBeginPresent(bool frame_skip)
 		}
 	}
 
+#ifdef __ANDROID__
+	SetGpuPass(GpuPass::Present);
+#endif
 	VkCommandBuffer cmdbuffer = GetCurrentCommandBuffer();
 
 	// Swap chain images start in undefined
@@ -3662,6 +4264,10 @@ void GSDeviceVK::EndPresent()
 	}
 
 	SubmitCommandBuffer(m_swap_chain.get());
+#ifdef __ANDROID__
+	// The present segment runs through the submission's final timestamp.
+	m_gpu_pass = GpuPass::Scene;
+#endif
 	MoveToNextCommandBuffer();
 
 	InvalidateCachedState();
@@ -4672,6 +5278,48 @@ void GSDeviceVK::DrawIndexedPrimitiveVSExpand(int offset, int count, bool vs_ind
 
 void GSDeviceVK::Draw(const GSHWDrawConfig& config, int offset, int count)
 {
+#ifdef __ANDROID__
+	const auto& ps = m_pipeline_selector.ps;
+	const bool feedback = m_gpu_scene_query_pool != VK_NULL_HANDLE &&
+		(config.IsFeedbackLoopRT(ps) || config.IsFeedbackLoopDepth(ps) || ps.HasColorROV() || ps.HasDepthROV());
+	if (m_gpu_renderpass_timing_requested && m_gpu_scene_query_pool != VK_NULL_HANDLE)
+	{
+		FrameResources& resources = m_frame_resources[m_current_frame];
+		if (resources.gpu_renderpass_active)
+		{
+			resources.gpu_renderpass_feedback_draw |= feedback;
+			resources.gpu_renderpass_ordinary_draw |= !feedback;
+			const u32 sample = resources.gpu_renderpass_sample_slot;
+			if (!feedback && m_gpu_pass_traffic_requested && sample != GPU_SCENE_SAMPLES)
+			{
+				GpuPassTrafficSample& traffic = resources.gpu_pass_traffic[sample];
+				const u32 key = config.traffic_primitive_class | (ps.tfx << 3) | (ps.pal_fmt << 6) |
+					(ps.ltf << 8) | (ps.point_sampler << 9) | (static_cast<u32>(ps.atst) << 10) |
+					(ps.fog << 13) | (ps.shuffle << 14) | (ps.channel << 15) |
+					(static_cast<u32>(m_pipeline_selector.bs.enable) << 18) |
+					(ps.manual_lod << 19) | (ps.automatic_lod << 20) | (ps.no_color << 21);
+				bool recorded = false;
+				for (GpuOrdinaryDrawState& state : traffic.ordinary_states)
+				{
+					if (state.draws == 0 || state.key == key)
+					{
+						state.key = key;
+						++state.draws;
+						state.indices += count;
+						recorded = true;
+						break;
+					}
+				}
+				if (!recorded)
+				{
+					++traffic.unclassified_ordinary_draws;
+					traffic.unclassified_ordinary_indices += count;
+				}
+			}
+		}
+	}
+	GpuSceneScope scene_timing(*this, feedback ? GpuSceneStage::Feedback : GpuSceneStage::Ordinary);
+#endif
 	if (config.vs.expand != GSHWDrawConfig::VSExpand::None)
 	{
 		const bool vs_indexing = config.vs.UseVSExpandIndexBuffer();
@@ -4826,8 +5474,14 @@ void GSDeviceVK::DoCopyRect(GSTexture* sTex, GSTexture* dTex, const GSVector4i& 
 		{static_cast<s32>(destX), static_cast<s32>(destY), 0u},
 		{static_cast<u32>(r.width()), static_cast<u32>(r.height()), 1u}};
 
-	EndRenderPass();
+	EndRenderPass(PassCloseReason::Copy);
 
+#ifdef __ANDROID__
+	GpuPassScope gpu_pass(*this, GpuPass::Copy);
+	GpuSceneScope scene_timing(*this, GpuSceneStage::Target,
+		m_gpu_scene_query_pool != VK_NULL_HANDLE &&
+			(sTexVK->IsRenderTargetOrDepthStencil() || dTexVK->IsRenderTargetOrDepthStencil()));
+#endif
 	sTexVK->SetUseFenceCounter(GetCurrentFenceCounter());
 	dTexVK->SetUseFenceCounter(GetCurrentFenceCounter());
 	sTexVK->TransitionToLayout(
@@ -5106,7 +5760,8 @@ static void RotateNDCForPresent(DisplayRotation rotation, float& x, float& y)
 	}
 }
 
-void GSDeviceVK::DrawStretchRect(const GSVector4& sRect, const GSVector4& dRect, const GSVector2i& ds)
+void GSDeviceVK::DrawStretchRect(const GSVector4& sRect, const GSVector4& dRect, const GSVector2i& ds,
+	[[maybe_unused]] bool sample_scene_target)
 {
 	g_perfmon.Put(GSPerfMon::TextureCopies, 1);
 
@@ -5154,7 +5809,12 @@ void GSDeviceVK::DrawStretchRect(const GSVector4& sRect, const GSVector4& dRect,
 	}
 
 	if (ApplyUtilityState())
+	{
+#ifdef __ANDROID__
+		GpuSceneScope scene_timing(*this, GpuSceneStage::Target, sample_scene_target);
+#endif
 		DrawPrimitive();
+	}
 }
 
 void GSDeviceVK::BlitRect(GSTexture* sTex, const GSVector4i& sRect, u32 sLevel, GSTexture* dTex,
@@ -5263,6 +5923,10 @@ void GSDeviceVK::DoMerge(GSTexture* sTex[3], GSVector4* sRect, GSTexture* dTex, 
 	// If either 2nd output is disabled or SLBG is 1, a background color will be used.
 	// Note: background color is also used when outside of the unit rectangle area
 	EndRenderPass();
+
+#ifdef __ANDROID__
+	GpuPassScope gpu_pass(*this, GpuPass::Merge);
+#endif
 
 	// transition everything before starting the new render pass
 	const bool has_input_0 = (sTex[0] &&
@@ -5381,6 +6045,9 @@ void GSDeviceVK::DoInterlace(GSTexture* sTex, const GSVector4& sRect, GSTexture*
 	const GSVector4i dtex_rc = dTex->GetRect();
 	const GSVector4i clamped_rc = rc.rintersect(dtex_rc);
 	EndRenderPass();
+#ifdef __ANDROID__
+	GpuPassScope gpu_pass(*this, GpuPass::Deinterlace);
+#endif
 	OMSetRenderTargets(dTex, nullptr, clamped_rc);
 	SetUtilityTexture(sTex, filter == Biln ? m_linear_sampler : m_point_sampler);
 	BeginRenderPassForStretchRect(static_cast<GSTextureVK*>(dTex), dTex->GetRect(), clamped_rc, false);
@@ -5673,7 +6340,8 @@ void GSDeviceVK::OMSetRenderTargets(
 		m_current_framebuffer == VK_NULL_HANDLE)
 	{
 		// framebuffer change or feedback loop enabled/disabled
-		EndRenderPass();
+		EndRenderPass(m_current_render_target != vkRt || m_current_depth_target != vkDs ||
+			m_current_framebuffer == VK_NULL_HANDLE ? PassCloseReason::TargetChange : PassCloseReason::FeedbackChange);
 
 		if (vkRt)
 		{
@@ -5930,7 +6598,7 @@ static void AddShaderHeader(std::stringstream& ss)
 	const GSDeviceVK* dev = GSDeviceVK::GetInstance();
 	const GSDevice::FeatureSupport features = dev->Features();
 
-	ss << "#version 460 core\n";
+	ss << VKShaderCache::GLSL_VERSION_DIRECTIVE;
 	ss << "#extension GL_EXT_samplerless_texture_functions : require\n";
 
 	// Mali driver-bug shader gate (currently the EQUAL_WZ_CORRUPTS_DEPTH z-nudge in
@@ -7495,6 +8163,13 @@ void GSDeviceVK::DestroyResources()
 	if (m_timestamp_query_pool != VK_NULL_HANDLE)
 		vkDestroyQueryPool(m_device, m_timestamp_query_pool, nullptr);
 
+#ifdef __ANDROID__
+	if (m_gpu_pass_query_pool != VK_NULL_HANDLE)
+		vkDestroyQueryPool(m_device, m_gpu_pass_query_pool, nullptr);
+	if (m_gpu_scene_query_pool != VK_NULL_HANDLE)
+		vkDestroyQueryPool(m_device, m_gpu_scene_query_pool, nullptr);
+#endif
+
 	if (m_pipeline_statistics_query_pool != VK_NULL_HANDLE)
 		vkDestroyQueryPool(m_device, m_pipeline_statistics_query_pool, nullptr);
 
@@ -7504,6 +8179,9 @@ void GSDeviceVK::DestroyResources()
 	for (auto& it : m_render_pass_cache)
 		vkDestroyRenderPass(m_device, it.second, nullptr);
 	m_render_pass_cache.clear();
+#ifdef __ANDROID__
+	m_gpu_pass_traffic_policies.clear();
+#endif
 
 	if (m_allocator != VK_NULL_HANDLE)
 		vmaDestroyAllocator(m_allocator);
@@ -7648,6 +8326,9 @@ VkShaderModule GSDeviceVK::GetTFXFragmentShader(const GSHWDrawConfig::PSSelector
 
 VkPipeline GSDeviceVK::CreateTFXPipeline(const PipelineSelector& p)
 {
+	const char* const trace = std::getenv("GT4_VULKAN_TFX_HITCH_TRACE");
+	const bool trace_hitch = trace && trace[0] == '1' && trace[1] == '\0';
+	const auto lookup_start = trace_hitch ? Common::Timer::GetCurrentValue() : 0;
 	static constexpr std::array<VkPrimitiveTopology, 3> topology_lookup = {{
 		VK_PRIMITIVE_TOPOLOGY_POINT_LIST, // Point
 		VK_PRIMITIVE_TOPOLOGY_LINE_LIST, // Line
@@ -7665,6 +8346,7 @@ VkPipeline GSDeviceVK::CreateTFXPipeline(const PipelineSelector& p)
 
 	VkShaderModule vs = GetTFXVertexShader(p.vs);
 	VkShaderModule fs = GetTFXFragmentShader(pps);
+	const auto lookup_end = trace_hitch ? Common::Timer::GetCurrentValue() : 0;
 	if (vs == VK_NULL_HANDLE || fs == VK_NULL_HANDLE)
 		return VK_NULL_HANDLE;
 
@@ -7846,7 +8528,22 @@ VkPipeline GSDeviceVK::CreateTFXPipeline(const PipelineSelector& p)
 	// Marked dirty after the create, not before: a precompile worker's create can straddle a flush
 	// on the GS thread, and a flag set before it would be cleared by that flush and the new entry
 	// never written.
+	const auto create_start = trace_hitch ? Common::Timer::GetCurrentValue() : 0;
 	VkPipeline pipeline = gpb.Create(m_device, g_vulkan_shader_cache->GetPipelineCache(false));
+	if (trace_hitch)
+	{
+		const auto end = Common::Timer::GetCurrentValue();
+		const double total_ms = Common::Timer::ConvertValueToMilliseconds(end - lookup_start);
+		if (total_ms >= 20.0)
+		{
+			INFO_LOG("TFX hitch: {} selector={:08x}/{:016x}/{:016x}/{:08x}/{:08x}/{:02x}/{:02x}"
+			         " total={:.2f}ms modules={:.2f}ms pipeline={:.2f}ms",
+				GSShaderCompileIndicator::t_background ? "worker" : "GS",
+				p.vs.key, p.ps.key_hi, p.ps.key_lo, p.key, p.bs.key, p.dss.key, p.cms.key,
+				total_ms, Common::Timer::ConvertValueToMilliseconds(lookup_end - lookup_start),
+				Common::Timer::ConvertValueToMilliseconds(end - create_start));
+		}
+	}
 	g_vulkan_shader_cache->GetPipelineCache(true);
 	if (pipeline)
 	{
@@ -8282,7 +8979,7 @@ GSDeviceVK::WaitType GSDeviceVK::GetWaitType(bool wait, bool spin)
 
 void GSDeviceVK::ExecuteCommandBuffer(bool wait_for_completion)
 {
-	EndRenderPass();
+	EndRenderPass(PassCloseReason::Submit);
 	ExecuteCommandBuffer(GetWaitType(wait_for_completion, GSConfig.HWSpinCPUForReadbacks));
 }
 
@@ -8314,7 +9011,7 @@ void GSDeviceVK::ExecuteCommandBufferAndRestartRenderPass(bool wait_for_completi
 	const std::array<GSTextureVK*, NUM_TFX_TEXTURES> tfx_textures = m_tfx_textures;
 	const GSTextureVK* const utility_texture = m_utility_texture;
 
-	EndRenderPass();
+	EndRenderPass(PassCloseReason::Submit);
 	ExecuteCommandBuffer(GetWaitType(wait_for_completion, GSConfig.HWSpinCPUForReadbacks));
 
 	m_tfx_textures = tfx_textures;
@@ -8566,7 +9263,7 @@ void GSDeviceVK::PSSetShaderResource(int i, GSTexture* sr, bool check_state, Res
 				if (InRenderPass())
 				{
 					GL_INS("Ending render pass due to resource transition");
-					EndRenderPass();
+					EndRenderPass(PassCloseReason::LayoutTransition);
 				}
 				vkTex->TransitionToLayout(layout);
 			}
@@ -8659,7 +9356,7 @@ bool GSDeviceVK::InRenderPass()
 void GSDeviceVK::BeginRenderPass(VkRenderPass rp, const GSVector4i& rect)
 {
 	if (m_current_render_pass != VK_NULL_HANDLE)
-		EndRenderPass();
+		EndRenderPass(PassCloseReason::PassReplaced);
 
 	m_current_render_pass = rp;
 	m_loop_declared_in_pass = false;
@@ -8671,6 +9368,9 @@ void GSDeviceVK::BeginRenderPass(VkRenderPass rp, const GSVector4i& rect)
 		nullptr};
 
 	m_command_buffer_render_passes++;
+#ifdef __ANDROID__
+	BeginGpuRenderPassTiming();
+#endif
 	vkCmdBeginRenderPass(GetCurrentCommandBuffer(), &begin_info, VK_SUBPASS_CONTENTS_INLINE);
 }
 
@@ -8687,7 +9387,7 @@ void GSDeviceVK::CountRenderPassArea(const GSVector4i& rect)
 void GSDeviceVK::BeginClearRenderPass(VkRenderPass rp, const GSVector4i& rect, const VkClearValue* cv, u32 cv_count)
 {
 	if (m_current_render_pass != VK_NULL_HANDLE)
-		EndRenderPass();
+		EndRenderPass(PassCloseReason::PassReplaced);
 
 	m_current_render_pass = rp;
 	m_loop_declared_in_pass = false;
@@ -8698,6 +9398,9 @@ void GSDeviceVK::BeginClearRenderPass(VkRenderPass rp, const GSVector4i& rect, c
 		m_current_framebuffer, {{rect.x, rect.y}, {static_cast<u32>(rect.width()), static_cast<u32>(rect.height())}},
 		cv_count, cv};
 
+#ifdef __ANDROID__
+	BeginGpuRenderPassTiming();
+#endif
 	vkCmdBeginRenderPass(GetCurrentCommandBuffer(), &begin_info, VK_SUBPASS_CONTENTS_INLINE);
 }
 
@@ -8716,7 +9419,7 @@ void GSDeviceVK::BeginClearRenderPass(VkRenderPass rp, const GSVector4i& rect, f
 	BeginClearRenderPass(rp, rect, &cv, 1);
 }
 
-void GSDeviceVK::EndRenderPass()
+void GSDeviceVK::EndRenderPass([[maybe_unused]] PassCloseReason reason)
 {
 	if (m_current_render_pass == VK_NULL_HANDLE)
 		return;
@@ -8727,6 +9430,10 @@ void GSDeviceVK::EndRenderPass()
 	m_render_pass_serial++;
 
 	vkCmdEndRenderPass(GetCurrentCommandBuffer());
+#ifdef __ANDROID__
+	if (m_gpu_renderpass_timing_requested && m_gpu_scene_query_pool != VK_NULL_HANDLE)
+		EndGpuRenderPassTiming(reason);
+#endif
 }
 
 void GSDeviceVK::SetViewport(const VkViewport& viewport)
@@ -9221,6 +9928,15 @@ void GSDeviceVK::DoRenderHW(GSHWDrawConfig& config)
 		if (m_frame_resources[next_buffer].fence_counter <= m_completed_fence_counter)
 		{
 			// Submitting does not close an open pass, and this one ends at this draw anyway.
+#ifdef __ANDROID__
+			if (GSVulkanWaitTiming::Enabled())
+			{
+				__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
+					"vk_readback_kick passes=%u fence=%" PRIu64 " begin_ns=%" PRIu64,
+					unsubmitted_passes, static_cast<uint64_t>(GetCurrentFenceCounter()),
+					GSVulkanWaitTiming::MonotonicNanoseconds());
+			}
+#endif
 			EndRenderPass();
 			ExecuteCommandBuffer(WaitType::None);
 		}
@@ -9349,7 +10065,7 @@ void GSDeviceVK::DoRenderHW(GSHWDrawConfig& config)
 			const GSVector4 sRect(drawareaf / GSVector4(rtsize).xyxy());
 			SetPipeline(m_colclip_finish_pipelines[pipe.ds][pipe.IsRTFeedbackLoop()]);
 			SetUtilityTexture(colclip_rt, m_point_sampler);
-			DrawStretchRect(sRect, drawareaf, rtsize);
+			DrawStretchRect(sRect, drawareaf, rtsize, true);
 
 			Recycle(colclip_rt);
 			g_gs_device->SetColorClipTexture(nullptr);
@@ -9521,7 +10237,7 @@ void GSDeviceVK::DoRenderHW(GSHWDrawConfig& config)
 			GL_PUSH("VK: Copy RT to temp texture {%d,%d %dx%d}",
 				config.drawarea.left, config.drawarea.top,
 				config.drawarea.width(), config.drawarea.height());
-			EndRenderPass();
+			EndRenderPass(PassCloseReason::Copy);
 			if (config.tex_hazard)
 			{
 				const GSVector4i union_rect = config.drawarea.runion(config.samplearea);
@@ -9723,7 +10439,7 @@ void GSDeviceVK::DoRenderHW(GSHWDrawConfig& config)
 	else if (BindDrawPipeline(pipe))
 	{
 		DeclareDrawFeedbackLoop(config, pipe);
-		SendHWDraw(config, pipe.IsRTFeedbackLoop() ? draw_rt : nullptr, pipe.IsDepthFeedbackLoop() ? draw_ds : nullptr,
+		SendHWDraw(config, pipe, pipe.IsRTFeedbackLoop() ? draw_rt : nullptr, pipe.IsDepthFeedbackLoop() ? draw_ds : nullptr,
 			config.require_one_barrier, config.require_full_barrier);
 	}
 
@@ -9760,7 +10476,7 @@ void GSDeviceVK::DoRenderHW(GSHWDrawConfig& config)
 		if (BindDrawPipeline(pipe))
 		{
 			DeclareDrawFeedbackLoop(config, pipe);
-			SendHWDraw(config, pipe.IsRTFeedbackLoop() ? draw_rt : nullptr, pipe.IsDepthFeedbackLoop() ? draw_ds : nullptr,
+			SendHWDraw(config, pipe, pipe.IsRTFeedbackLoop() ? draw_rt : nullptr, pipe.IsDepthFeedbackLoop() ? draw_ds : nullptr,
 				config.alpha_second_pass.require_one_barrier, config.alpha_second_pass.require_full_barrier);
 		}
 	}
@@ -9822,7 +10538,7 @@ void GSDeviceVK::DoRenderHW(GSHWDrawConfig& config)
 			const GSVector4 sRect(drawareaf / GSVector4(rtsize).xyxy());
 			SetPipeline(m_colclip_finish_pipelines[pipe.ds][pipe.IsRTFeedbackLoop()]);
 			SetUtilityTexture(colclip_rt, m_point_sampler);
-			DrawStretchRect(sRect, drawareaf, rtsize);
+			DrawStretchRect(sRect, drawareaf, rtsize, true);
 
 			Recycle(colclip_rt);
 			g_gs_device->SetColorClipTexture(nullptr);
@@ -9946,7 +10662,7 @@ void GSDeviceVK::DeclareDrawFeedbackLoop(const GSHWDrawConfig& config, const Pip
 		m_loop_declared_in_pass = true;
 }
 
-void GSDeviceVK::SendHWDraw(const GSHWDrawConfig& config, GSTextureVK* draw_rt, GSTextureVK* draw_ds,
+void GSDeviceVK::SendHWDraw(const GSHWDrawConfig& config, const PipelineSelector& pipe, GSTextureVK* draw_rt, GSTextureVK* draw_ds,
 	bool one_barrier, bool full_barrier)
 {
 	if (!m_features.texture_barrier) [[unlikely]]
@@ -9999,6 +10715,10 @@ void GSDeviceVK::SendHWDraw(const GSHWDrawConfig& config, GSTextureVK* draw_rt, 
 		const u32 indices_per_prim = config.indices_per_prim;
 		const u32 draw_list_size = static_cast<u32>(config.drawlist->size());
 
+#ifdef __ANDROID__
+		if (m_gpu_pass_traffic_requested)
+			RecordGpuFeedbackBatch(config, pipe.ps, pipe.bs, true, draw_list_size, draw_rt != nullptr, draw_ds != nullptr);
+#endif
 		GL_PUSH("Split the draw");
 		g_perfmon.Put(GSPerfMon::Barriers, n_barriers * static_cast<u32>(draw_list_size));
 
@@ -10011,11 +10731,32 @@ void GSDeviceVK::SendHWDraw(const GSHWDrawConfig& config, GSTextureVK* draw_rt, 
 			p += count;
 		}
 
+#ifdef __ANDROID__
+		if (config.traffic_triangle_bounds.merged != 0)
+		{
+			static const bool parity = [] {
+				const char* value = std::getenv("GT4_GS_PARITY_REPLAY");
+				return value && value[0] == '1' && value[1] == '\0';
+			}();
+			if (parity)
+			{
+				[[maybe_unused]] static const bool logged = [&] {
+					Console.WriteLn("GT4 Vulkan triangle batching dispatched merged_boundaries=%u subdraws=%u",
+						config.traffic_triangle_bounds.merged, draw_list_size);
+					return true;
+				}();
+			}
+		}
+#endif
 		return;
 	}
 
 	if (one_barrier)
 	{
+#ifdef __ANDROID__
+		if (m_gpu_pass_traffic_requested)
+			RecordGpuFeedbackBatch(config, pipe.ps, pipe.bs, false, 1, draw_rt != nullptr, draw_ds != nullptr);
+#endif
 		g_perfmon.Put(GSPerfMon::Barriers, n_barriers);
 		IssueBarriers();
 	}

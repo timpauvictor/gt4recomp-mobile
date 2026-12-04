@@ -49,6 +49,9 @@ public:
 		bool vk_ext_provoking_vertex : 1;
 		bool vk_ext_memory_budget : 1;
 		bool vk_ext_calibrated_timestamps : 1;
+#ifdef __ANDROID__
+		bool vk_google_display_timing : 1;
+#endif
 		bool vk_ext_rasterization_order_attachment_access : 1;
 		bool vk_ext_roaa_depth : 1; ///< ROAA depth sub-feature (rasterizationOrderDepthAttachmentAccess); optional, often absent when color ROAA is present.
 		bool vk_ext_full_screen_exclusive : 1;
@@ -318,6 +321,52 @@ private:
 		u32 key;
 	};
 
+	enum class PassCloseReason : u8
+	{
+		Other, Submit, TargetChange, FeedbackChange, LayoutTransition, Copy, PassReplaced, Present,
+	};
+
+#ifdef __ANDROID__
+	struct GpuSplitDrawState
+	{
+		u32 shader_state = 0;
+		u32 fixed_blend = 0;
+		u32 draws = 0;
+		u32 subdraws = 0;
+		u8 primitive_class = 0;
+		u8 preliminary_overlap = 0;
+	};
+
+	struct GpuOrdinaryDrawState
+	{
+		u32 key = 0;
+		u32 draws = 0;
+		u64 indices = 0;
+	};
+
+	struct GpuPassTrafficSample
+	{
+		RenderPassCacheKey policy{};
+		u32 width = 0;
+		u32 height = 0;
+		u32 one_barrier_draws = 0;
+		u32 full_barrier_draws = 0;
+		u32 full_barrier_subdraws = 0;
+		u32 color_barrier_calls = 0;
+		u32 depth_barrier_calls = 0;
+		std::array<GpuSplitDrawState, 8> split_states{};
+		std::array<GpuOrdinaryDrawState, 8> ordinary_states{};
+		u32 unclassified_ordinary_draws = 0;
+		u64 unclassified_ordinary_indices = 0;
+		GSHWDrawConfig::TriangleBoundTraffic dominant_triangle_bounds;
+		u32 unclassified_split_draws = 0;
+		u32 unclassified_split_subdraws = 0;
+		PassCloseReason reason = PassCloseReason::Other;
+		bool policy_known = false;
+		bool declared_feedback = false;
+	};
+#endif
+
 	using ExtensionList = std::vector<const char*>;
 	static bool SelectInstanceExtensions(ExtensionList* extension_list, const WindowInfo& wi, OptionalExtensions* oe,
 		bool enable_debug_utils);
@@ -358,6 +407,40 @@ private:
 		Ready,
 	};
 
+#ifdef __ANDROID__
+	enum class GpuPass : u8 { Scene, Copy, Merge, Deinterlace, Present, Unclassified, Count };
+	static constexpr u32 GPU_PASS_MARKERS = 32;
+	static constexpr u32 GPU_PASS_COPY_BUDGET = 8;
+
+	enum class GpuSceneStage : u8 { Ordinary, Feedback, Target, Mixed, Utility, Count };
+	static constexpr u32 GPU_SCENE_SAMPLES = 32;
+	static constexpr u32 GPU_SCENE_MARKERS = GPU_SCENE_SAMPLES * 2;
+
+	class GpuSceneScope
+	{
+	public:
+		GpuSceneScope(GSDeviceVK& device, GpuSceneStage stage, bool eligible = true);
+		~GpuSceneScope();
+
+	private:
+		GSDeviceVK& m_owner;
+		u32 m_end_query = 0;
+		bool m_active = false;
+	};
+
+	class GpuPassScope
+	{
+	public:
+		GpuPassScope(GSDeviceVK& device, GpuPass stage);
+		~GpuPassScope();
+
+	private:
+		GSDeviceVK& m_owner;
+		GpuPass m_previous;
+		bool m_active = false;
+	};
+#endif
+
 	struct FrameResources
 	{
 		// [0] - Init (upload) command buffer, [1] - draw command buffer
@@ -383,6 +466,26 @@ private:
 		u32 submit_timestamp = 0;
 		bool init_buffer_used = false;
 		bool needs_fence_wait = false;
+#ifdef __ANDROID__
+		u64 gpu_timing_frame = 0;
+		u64 gpu_timing_submit_ns = 0;
+		bool gpu_timing_ends_frame = false;
+		std::array<GpuPass, GPU_PASS_MARKERS + 1> gpu_pass_stages{};
+		u32 gpu_pass_markers = 0;
+		u32 gpu_pass_copies = 0;
+		u32 gpu_pass_copies_skipped = 0;
+		bool gpu_pass_capped = false;
+		std::array<GpuSceneStage, GPU_SCENE_SAMPLES> gpu_scene_samples{};
+		std::array<u32, static_cast<size_t>(GpuSceneStage::Count)> gpu_scene_seen{};
+		u32 gpu_scene_count = 0;
+		u32 gpu_scene_missed = 0;
+		bool gpu_renderpass_active = false;
+		bool gpu_renderpass_ordinary_draw = false;
+		bool gpu_renderpass_feedback_draw = false;
+		u32 gpu_renderpass_declared_seen = 0;
+		u32 gpu_renderpass_sample_slot = GPU_SCENE_SAMPLES;
+		std::array<GpuPassTrafficSample, GPU_SCENE_SAMPLES> gpu_pass_traffic{};
+#endif
 		QueryState timestamp_query_state = QueryState::None;
 		QueryState pipeline_statistics_query = QueryState::None;
 
@@ -453,6 +556,29 @@ private:
 	float m_accumulated_gpu_time = 0.0f;
 	bool m_gpu_timing_enabled = false;
 	bool m_gpu_timing_supported = false;
+	bool m_gpu_frame_timing_enabled = false;
+#ifdef __ANDROID__
+	VkQueryPool m_gpu_pass_query_pool = VK_NULL_HANDLE;
+	GpuPass m_gpu_pass = GpuPass::Scene;
+	bool m_gpu_pass_timing_requested = false;
+	bool m_gpu_scene_timing_requested = false;
+	bool m_gpu_renderpass_timing_requested = false;
+	bool m_gpu_pass_traffic_requested = false;
+	std::map<VkRenderPass, RenderPassCacheKey> m_gpu_pass_traffic_policies;
+	VkQueryPool m_gpu_scene_query_pool = VK_NULL_HANDLE;
+	u64 m_gpu_scene_op_ordinal = 0;
+	u32 StartGpuSceneSample(FrameResources& resources);
+	void BeginGpuRenderPassTiming();
+	void EndGpuRenderPassTiming(PassCloseReason reason);
+	void RecordGpuFeedbackBatch(const GSHWDrawConfig& config, const GSHWDrawConfig::PSSelector& ps,
+		const GSHWDrawConfig::BlendState& blend, bool full_barrier, u32 batches, bool color, bool depth);
+	void LogGpuPassTraffic(const FrameResources& resources, u32 sample, double gpu_ns) const;
+	void ReadGpuScene(u32 index, const std::array<u64, 2>& bounds);
+	u32 m_gpu_timestamp_valid_bits = 0;
+	void SetGpuPass(GpuPass stage);
+	void ReadGpuPasses(u32 index, const std::array<u64, 2>& bounds);
+	u64 m_gpu_timing_frame = 1;
+#endif
 
 	VkQueryPool m_pipeline_statistics_query_pool = VK_NULL_HANDLE;
 	GPUPipelineStatistics m_accumulated_gpu_pipeline_statistics{};
@@ -460,6 +586,9 @@ private:
 	bool m_gpu_pipeline_statistics_supported = false;
 	bool m_wants_new_timestamp_calibration = false;
 	VkTimeDomainEXT m_calibrated_timestamp_type = VK_TIME_DOMAIN_DEVICE_EXT;
+#ifdef __ANDROID__
+	bool m_display_monotonic_calibration = false;
+#endif
 
 	std::array<FrameResources, NUM_COMMAND_BUFFERS> m_frame_resources;
 	u64 m_next_fence_counter = 1;
@@ -915,7 +1044,8 @@ public:
 		GSTextureVK* dTex, const GSVector4i& dtex_rc, const GSVector4i& dst_rc, bool allow_discard = true);
 	void DoStretchRect(GSTextureVK* sTex, const GSVector4& sRect, GSTextureVK* dTex, const GSVector4& dRect,
 		VkPipeline pipeline, Filter filter, bool allow_discard);
-	void DrawStretchRect(const GSVector4& sRect, const GSVector4& dRect, const GSVector2i& ds);
+	void DrawStretchRect(const GSVector4& sRect, const GSVector4& dRect, const GSVector2i& ds,
+	bool sample_scene_target = false);
 
 	void BlitRect(GSTexture* sTex, const GSVector4i& sRect, u32 sLevel, GSTexture* dTex, const GSVector4i& dRect,
 		u32 dLevel, Filter filter);
@@ -951,7 +1081,7 @@ public:
 	VkImageMemoryBarrier GetColorBufferFeedbackBarrier(GSTextureVK* rt) const;
 	VkImageMemoryBarrier GetDepthStencilBufferFeedbackBarrier(GSTextureVK* ds) const;
 	VkDependencyFlags GetFeedbackBarrierDependencyFlags() const;
-	void SendHWDraw(const GSHWDrawConfig& config, GSTextureVK* draw_rt, GSTextureVK* draw_ds,
+	void SendHWDraw(const GSHWDrawConfig& config, const PipelineSelector& pipe, GSTextureVK* draw_rt, GSTextureVK* draw_ds,
 		bool one_barrier, bool full_barrier);
 
 	/// The per-draw half of the dynamic feedback-loop spelling. Declares this draw's loop (or its
@@ -1002,7 +1132,7 @@ public:
 	void BeginClearRenderPass(VkRenderPass rp, const GSVector4i& rect, const VkClearValue* cv, u32 cv_count);
 	void BeginClearRenderPass(VkRenderPass rp, const GSVector4i& rect, u32 clear_color);
 	void BeginClearRenderPass(VkRenderPass rp, const GSVector4i& rect, float depth, u8 stencil);
-	void EndRenderPass();
+	void EndRenderPass(PassCloseReason reason = PassCloseReason::Other);
 
 	void SetViewport(const VkViewport& viewport);
 	void SetScissor(const GSVector4i& scissor);

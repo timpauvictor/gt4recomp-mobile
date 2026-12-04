@@ -801,6 +801,9 @@ public:
 	};
 
 	PRIM_OVERLAP m_prim_overlap = PRIM_OVERLAP_UNKNOW;
+#ifdef __ANDROID__
+	GSHWDrawConfig::TriangleBoundTraffic m_traffic_triangle_bounds;
+#endif
 	std::vector<size_t> m_drawlist;
 	std::vector<GSVector4i> m_drawlist_bbox;
 
@@ -1013,9 +1016,9 @@ public:
 	bool TrianglesAreQuads(bool shuffle_check = false);
 	template <u32 primclass>
 	PRIM_OVERLAP GetPrimitiveOverlapDrawlistImpl(bool save_drawlist = false, bool save_bbox = false,
-		float bbox_scale = 1.0f, u32* max_size = nullptr);
+		float bbox_scale = 1.0f, u32* max_size = nullptr, [[maybe_unused]] bool batch_disjoint_triangles = false);
 	PRIM_OVERLAP GetPrimitiveOverlapDrawlist(bool save_drawlist = false, bool save_bbox = false,
-		float bbox_scale = 1.0f, u32* max_size = nullptr);
+		float bbox_scale = 1.0f, u32* max_size = nullptr, bool batch_disjoint_triangles = false);
 	PRIM_OVERLAP PrimitiveOverlap(bool save_drawlist = false);
 	bool SpriteDrawWithoutGaps();
 	bool SpriteUnionCoversDrawRect();

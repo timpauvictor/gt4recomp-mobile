@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstring>
+#include <utility>
 
 namespace gt4gs {
 
@@ -20,26 +21,65 @@ using gs_stream::ResetKind;
 using gs_stream::ResetPayload;
 using gs_stream::VsyncPayload;
 
-QueueSource::QueueSource(std::string serial) : serial_(std::move(serial)), response_(kResponseCapacity) {}
+QueueSource::QueueSource(std::string serial, bool timing_enabled, std::uint32_t frames_in_flight)
+    : serial_(std::move(serial)), timing_enabled_(timing_enabled),
+      frames_in_flight_(frames_in_flight == 3 ? 3 : kDefaultFramesInFlight), response_(kResponseCapacity) {}
+
+void QueueSource::AddSample(DurationSamples &samples, Clock::duration duration) {
+  const auto ns = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(duration).count());
+  ++samples.count;
+  samples.total_ns += ns;
+  samples.max_ns = std::max(samples.max_ns, ns);
+}
+
+std::optional<QueueSource::TimingWindow> QueueSource::TakeTimingWindow(std::uint64_t min_vsyncs) {
+  if (!timing_enabled_) return std::nullopt;
+  std::lock_guard lock(mutex_);
+  if (timing_.first_vsync == 0 || timing_.last_vsync - timing_.first_vsync + 1 < min_vsyncs) return std::nullopt;
+  TimingWindow result = timing_;
+  timing_ = {};
+  timing_.peak_queued_bytes = queued_bytes_;
+  return result;
+}
 
 QueueSource::~QueueSource() = default;
 
-bool QueueSource::Push(std::uint16_t type, std::uint16_t flags, const void *payload, std::uint32_t bytes) {
+bool QueueSource::Push(std::uint16_t type, std::uint16_t flags, const void *payload, std::uint32_t bytes,
+                       bool async_readback) {
   Job job;
   job.type = type;
   job.flags = flags;
   job.payload_bytes = bytes;
+  if (timing_enabled_ && async_readback) job.async_readback_start = Clock::now();
   if (bytes != 0) {
     const auto *first = static_cast<const std::uint8_t *>(payload);
     job.payload.assign(first, first + bytes);
   }
+  return Enqueue(std::move(job));
+}
+
+bool QueueSource::Enqueue(Job &&job, std::optional<Clock::duration> gif_build_time) {
+  const auto enqueue_start = gif_build_time ? Clock::now() : Clock::time_point{};
   {
     std::unique_lock lock(mutex_);
-    space_free_.wait(lock, [&] { return queued_bytes_ < kMaxQueuedBytes || end_of_stream_ || exited_; });
+    const auto can_enqueue = [&] { return queued_bytes_ < kMaxQueuedBytes || end_of_stream_ || exited_; };
+    const bool blocked = timing_enabled_ && !can_enqueue();
+    const auto wait_start = blocked ? Clock::now() : Clock::time_point{};
+    space_free_.wait(lock, can_enqueue);
+    Clock::duration capacity_wait{};
+    if (blocked) {
+      capacity_wait = Clock::now() - wait_start;
+      AddSample(timing_.capacity_wait, capacity_wait);
+    }
     if (end_of_stream_ || exited_) return false;
     job.sequence = ++sequence_;
     queued_bytes_ += job.payload_bytes;
     queue_.push_back(std::move(job));
+    if (timing_enabled_) timing_.peak_queued_bytes = std::max(timing_.peak_queued_bytes, queued_bytes_);
+    if (gif_build_time) {
+      AddSample(timing_.gif_enqueue, Clock::now() - enqueue_start - capacity_wait);
+      AddSample(timing_.gif_build, *gif_build_time);
+    }
   }
   data_ready_.notify_one();
   return true;
@@ -47,16 +87,24 @@ bool QueueSource::Push(std::uint16_t type, std::uint16_t flags, const void *payl
 
 void QueueSource::PushGif(int path, const void *data, std::uint32_t bytes) {
   if (bytes == 0) return;
+  const auto build_start = timing_enabled_ ? Clock::now() : Clock::time_point{};
   // Protocol 6.1: GifPayload followed by the GIF bytes. The game already applied SIGNAL/FINISH/LABEL to its own copy,
   // as the Windows producer does, so flags stays 0.
-  std::vector<std::uint8_t> payload(sizeof(GifPayload) + bytes);
   GifPayload header{};
   header.path = static_cast<std::uint8_t>(std::clamp(path, 1, 3));
-  header.flags = 0;
   header.bytes = bytes;
-  std::memcpy(payload.data(), &header, sizeof(header));
-  std::memcpy(payload.data() + sizeof(header), data, bytes);
-  Push(static_cast<std::uint16_t>(RecordType::gif), 0, payload.data(), static_cast<std::uint32_t>(payload.size()));
+  Job job;
+  job.type = static_cast<std::uint16_t>(RecordType::gif);
+  job.payload.reserve(sizeof(header) + static_cast<std::size_t>(bytes));
+  const auto *header_bytes = reinterpret_cast<const std::uint8_t *>(&header);
+  const auto *gif_bytes = static_cast<const std::uint8_t *>(data);
+  job.payload.insert(job.payload.end(), header_bytes, header_bytes + sizeof(header));
+  job.payload.insert(job.payload.end(), gif_bytes, gif_bytes + bytes);
+  job.payload_bytes = static_cast<std::uint32_t>(job.payload.size());
+  if (timing_enabled_)
+    Enqueue(std::move(job), Clock::now() - build_start);
+  else
+    Enqueue(std::move(job));
 }
 
 void QueueSource::PushPrivileged(std::uint32_t address, std::uint64_t value) {
@@ -83,15 +131,24 @@ void QueueSource::PushVsync(bool odd_field) {
     queued_bytes_ += job.payload_bytes;
     queue_.push_back(std::move(job));
     posted = ++vsyncs_posted_;
+    if (timing_enabled_) timing_.peak_queued_bytes = std::max(timing_.peak_queued_bytes, queued_bytes_);
   }
   data_ready_.notify_one();
 
   // Protocol 6.3: after posting VSYNC the producer waits while too many frames are in flight. It is the game's pacing
   // clock: the GS thread bumps vsyncs_done once the frame was handed to presentation.
   std::unique_lock lock(mutex_);
-  vsync_done_.wait(lock, [&] {
-    return exited_ || end_of_stream_ || posted - vsyncs_done_ <= kFramesInFlight;
-  });
+  const auto within_limit = [&] {
+    return exited_ || end_of_stream_ || posted - vsyncs_done_ <= frames_in_flight_;
+  };
+  const bool blocked = timing_enabled_ && !within_limit();
+  const auto wait_start = blocked ? Clock::now() : Clock::time_point{};
+  vsync_done_.wait(lock, within_limit);
+  if (blocked) AddSample(timing_.vsync_wait, Clock::now() - wait_start);
+  if (timing_enabled_) {
+    if (timing_.first_vsync == 0) timing_.first_vsync = posted;
+    timing_.last_vsync = posted;
+  }
 }
 
 bool QueueSource::PushReadFifo(std::uint8_t *data, std::uint32_t qwords) {
@@ -110,8 +167,11 @@ bool QueueSource::PushReadFifo(std::uint8_t *data, std::uint32_t qwords) {
   }
 
   std::unique_lock lock(mutex_);
-  const bool answered = readback_done_.wait_for(lock, std::chrono::milliseconds(kReadbackTimeoutMs),
-                                                [&] { return exited_ || completed_readback_ >= request; });
+  const auto reply_ready = [&] { return exited_ || completed_readback_ >= request; };
+  const bool blocked = timing_enabled_ && !reply_ready();
+  const auto wait_start = blocked ? Clock::now() : Clock::time_point{};
+  const bool answered = readback_done_.wait_for(lock, std::chrono::milliseconds(kReadbackTimeoutMs), reply_ready);
+  if (blocked) AddSample(timing_.readback_wait, Clock::now() - wait_start);
   const bool ok = answered && completed_readback_ >= request && readback_status_ != gs_stream::kReadbackFailed;
   if (!ok) {
     std::fprintf(stderr, "[gt4gs] READ_FIFO %llu qwords unanswered after %u ms; zeros returned\n",
@@ -137,7 +197,7 @@ std::uint64_t QueueSource::PushReadFifoNoWait(std::uint32_t qwords) {
   ReadFifoPayload read{};
   read.qwords = qwords;
   read.request_id = request;
-  if (!Push(static_cast<std::uint16_t>(RecordType::read_fifo), 0, &read, sizeof(read))) return 0;
+  if (!Push(static_cast<std::uint16_t>(RecordType::read_fifo), 0, &read, sizeof(read), true)) return 0;
   return request;
 }
 
@@ -181,7 +241,11 @@ void QueueSource::Abort(const std::string &why) {
 Source::NextResult QueueSource::Next(Record &record, std::uint64_t *wait_us) {
   if (wait_us != nullptr) *wait_us = 0;
   std::unique_lock lock(mutex_);
-  data_ready_.wait(lock, [&] { return !queue_.empty() || exited_ || (end_of_stream_ && queue_.empty()); });
+  const auto record_ready = [&] { return !queue_.empty() || exited_ || end_of_stream_; };
+  const bool blocked = timing_enabled_ && !record_ready();
+  const auto wait_start = blocked ? Clock::now() : Clock::time_point{};
+  data_ready_.wait(lock, record_ready);
+  if (blocked) AddSample(timing_.consumer_idle, Clock::now() - wait_start);
   if (queue_.empty()) {
     if (!error_.empty()) return NextResult::Failed;
     return NextResult::End;
@@ -221,6 +285,11 @@ std::uint8_t *QueueSource::ResponseArea(std::uint64_t *capacity) {
 void QueueSource::CompleteReadback(std::uint64_t request_id, std::uint64_t bytes, std::uint32_t status) {
   {
     std::lock_guard lock(mutex_);
+    // Readbacks complete synchronously on the replayer while their record is still current.
+    if (timing_enabled_ && current_.async_readback_start != Clock::time_point{}) {
+      AddSample(timing_.async_readback_reply, Clock::now() - current_.async_readback_start);
+      current_.async_readback_start = {};
+    }
     readback_bytes_ = std::min<std::uint64_t>(bytes, response_.size());
     readback_status_ = status;
     completed_readback_ = std::max(completed_readback_, request_id);

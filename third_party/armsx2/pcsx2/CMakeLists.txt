@@ -1798,6 +1798,29 @@ set_source_files_properties(GS/GSCacheFile.cpp PROPERTIES
 	OBJECT_DEPENDS "${ARMSX2_GS_CACHE_ID_DIR}/gs_cache_build_id.h"
 	INCLUDE_DIRECTORIES "${ARMSX2_GS_CACHE_ID_DIR}")
 
+# The bundled Android compiler archive contains shaderc and its transitive
+# static dependencies. Hash its objects independently of renderer code so
+# a renderer-only rebuild can still use exact-source SPIR-V.
+if(ANDROID AND TARGET shaderc_combined AND
+		(ARMSX2_USE_BUNDLED_SHADERC OR NOT TARGET Shaderc::shaderc_shared))
+	set(shader_compiler_id_header "${ARMSX2_GS_CACHE_ID_DIR}/gs_shader_compiler_id.h")
+	set(shader_compiler_id_script "${ARMSX2_REPO_ROOT}/cmake/GSShaderCompilerId.cmake")
+	add_custom_command(
+		OUTPUT "${shader_compiler_id_header}"
+		COMMAND ${CMAKE_COMMAND}
+			"-DINPUT=$<TARGET_FILE:shaderc_combined>"
+			"-DOUT=${shader_compiler_id_header}"
+			-P "${shader_compiler_id_script}"
+		DEPENDS shaderc_combined "${shader_compiler_id_script}"
+		COMMENT "Fingerprinting the bundled GS shader compiler"
+		VERBATIM)
+	target_sources(PCSX2 PRIVATE "${shader_compiler_id_header}")
+	set_source_files_properties(GS/Renderers/Vulkan/VKShaderCache.cpp PROPERTIES
+		COMPILE_DEFINITIONS ARMSX2_HAS_SHADER_COMPILER_ID
+		OBJECT_DEPENDS "${shader_compiler_id_header}"
+		INCLUDE_DIRECTORIES "${ARMSX2_GS_CACHE_ID_DIR}")
+endif()
+
 # common Sources
 target_sources(PCSX2 PRIVATE
 	${pcsx2CDVDSources}
