@@ -164,8 +164,8 @@ and five SPIR-V misses in the first 12 seconds. This single
 automatic-build run does not show a lower total late-gap count.
 
 The next target is the remaining FIFO burst. Its observed
-local-to-host sources include 64×32 and 96×64 PSMCT24 regions.
-The 512-qword read is a separate 64×64 PSMCT24 transfer.
+local-to-host sources include 64×32 and 96×64 PSMCT16 regions.
+The 512-qword read is a separate 64×64 PSMCT16 transfer.
 Identify what consumes these bytes and how soon, then test an
 earlier GPU copy at an ordered point while preserving exact
 FIFO replies. Keep these transfers separate from flare visibility.
@@ -175,3 +175,47 @@ Installed and verified APK SHA-256
 with 2×, hybrid fallback and full-session GPU flares intact.
 Evidence is in ignored
 `private/retroid-evidence/bspec-research/motegi-opening-play/`.
+
+## Motegi FIFO producers and early-copy timing
+
+The ARM64 diagnostic joined all 26 selected guest DMA reads to
+their generated EE producer, the matching GS descriptor and the
+renderer FIFO reply. These are PSMCT16 transfers. GS format value
+2 was incorrectly called PSMCT24 in the initial prewarm note.
+
+| Qwords | Transfers | Pinned wrapper return | Content | Longest renderer FIFO wait |
+| --- | ---: | --- | --- | ---: |
+| 256 | 12 | 0x00393c60 | 64×32 car icon | 4.671 ms |
+| 768 | 12 | 0x00393c08 | 96×64 car icon | 26.694 ms |
+| 512 | 2 | 0x00330c68 | 64×64 screen thumbnail | 48.044 ms |
+
+The guest-buffer and source descriptor matches confirm the
+producers. Static code identifies the icon rendering routine
+and thumbnail downsample routine. This trace stops at the exact
+DMA reply and does not measure the first subsequent access to
+the buffer. The icon bytes feed the HUD path. A named live trace
+of each first EE/VIF/GIF consumer is still needed before moving
+reply completion later.
+
+The renderer saw each TRXDIR command after the guest had started
+the synchronous DMA call. The hardware GS processed TRXDIR just
+8–51 µs before FIFO service began. The renderer queue's setup
+timestamp was 1–79 µs before the FIFO call across the three sizes.
+The EE builds the descriptor earlier, at median leads of roughly
+38–56 ms across these groups, but that is guest list construction
+before the queued draws execute. It is not a ready source image.
+
+The trace counted 34 forced Vulkan download submissions across
+these 26 transfers. The immediate setup hook offers too little
+lead to hide the observed waits. The next experiment is to trace
+first use and see whether the 12 icon reads per burst can share
+submissions without changing their exact bytes or order. Keep the
+separate thumbnail path exact while investigating its producer
+draws and queue wait.
+
+The 2× Motegi run kept full-session flares, startup prewarm and
+hybrid fallback. The runner restored and verified the play APK
+and profile. Diagnostic APK SHA-256
+`87200847a79fb0c3bed0cfc44973bd05411e62b04f3fd2d94786e754270f29c3`.
+Raw log and `provenance.json` are in ignored
+`private/retroid-evidence/bspec-research/motegi-fifo-lead/opening-a/`.

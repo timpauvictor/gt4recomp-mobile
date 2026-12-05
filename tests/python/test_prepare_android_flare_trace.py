@@ -48,6 +48,18 @@ class PrepareAndroidFlareTraceTest(unittest.TestCase):
         generate(self.pin, self.source, self.output.with_name(self.source.name))
         self.assertIn("gt4::android_flare_trace::producer_route(", self.output.with_name(self.source.name).read_text())
 
+    def test_generates_pinned_readback_observers(self):
+        for name, label, hook in (
+            ("unit_0001.cpp", "00105A24", "wrapper"),
+            ("unit_00E9.cpp", "004A5178", "producer"),
+        ):
+            with self.subTest(unit=name):
+                self.source = self.source.with_name(name)
+                self.pin_source(f'#include "units.hpp"\n\nL_{label}:\n')
+                output = self.output.with_name(name)
+                generate(self.pin, self.source, output)
+                self.assertIn(f"gt4::android_fifo_trace::{hook}(", output.read_text())
+
     def test_rejects_different_input(self):
         self.source.write_text(self.source_text + "// different")
         with self.assertRaisesRegex(ValueError, "does not match its pin"):

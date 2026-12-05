@@ -36,9 +36,27 @@ ROUTE_HOOKS = {
 }
 
 
+READBACK_HOOKS = {
+    "unit_0001.cpp": {
+        '#include "units.hpp"\n': '#include "fifo_producer_trace.inc"\n',
+        "\nL_00105A24:\n": (
+            "    if (gt4::android_fifo_trace::enabled())"
+            " gt4::android_fifo_trace::wrapper(ld32(c.r[29].w[0] + 24u), c.r[18].w[0]);\n"
+        ),
+    },
+    "unit_00E9.cpp": {
+        '#include "units.hpp"\n': '#include "fifo_producer_trace.inc"\n',
+        "\nL_004A5178:\n": (
+            "    gt4::android_fifo_trace::producer(c.r[31].w[0], c.r[4].w[0], c.r[5].w[0],"
+            " c.r[9].w[0], c.r[10].w[0], c.r[11].w[0]);\n"
+        ),
+    },
+}
+
+
 def generate(manifest, source, output):
     pin = json.loads(manifest.read_text(encoding="utf-8"))
-    hooks = {"unit_00AE.cpp": ROUTE_HOOKS, "unit_00E5.cpp": DMA_HOOKS}.get(source.name)
+    hooks = {"unit_00AE.cpp": ROUTE_HOOKS, "unit_00E5.cpp": DMA_HOOKS, **READBACK_HOOKS}.get(source.name)
     units = pin.get("ee_units", {})
     if pin.get("target") != "v200" or hooks is None or source.name not in units:
         raise ValueError("Expected the pinned v2.00 flare EE unit")

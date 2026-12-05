@@ -99,6 +99,7 @@ def analyze(lines, pid=None, qwords=None):
                 "fifo_ms": round((request.end - request.begin) / NS_PER_MS, 3),
                 "queue_to_service_ms": (round((service.begin - request.begin) / NS_PER_MS, 3)
                                         if service is not None else None),
+                "service_begin_ns": service.begin if service is not None else None,
                 "service_ms": (round((service.end - service.begin) / NS_PER_MS, 3)
                                if service is not None else None),
                 "service_phases_ms": {name: round(ms, 3) for name, ms in phase_ms.items()},

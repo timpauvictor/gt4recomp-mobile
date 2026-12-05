@@ -18,6 +18,13 @@ run the worst gap was 83.3 ms and overlapped 256-/768-qword
 readbacks. The installed APK and profile were verified.
 [Opening timing and prewarm trial](journal/2026-12-05-retroid-performance-scratchpad.md#motegi-opening-hitch-attribution-and-prewarm-trial)
 
+The Motegi FIFO diagnostic joined 24 PSMCT16 car-icon reads
+and two thumbnail reads to their pinned guest producers. At
+the GS, TRXDIR preceded FIFO service by only 8–51 µs, after
+the guest had begun waiting. First-use tracing and exact
+submission batching remain open.
+[FIFO provenance and timing](journal/2026-12-05-retroid-performance-scratchpad.md#motegi-fifo-producers-and-early-copy-timing)
+
 ## Retroid 2x experiment results (2026-12-04)
 
 At 2x, the GPU-only flare shader matched the CPU opacity reference

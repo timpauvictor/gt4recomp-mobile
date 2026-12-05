@@ -529,7 +529,8 @@ bool DoReadFifo(const Record &record) {
                         "gs_fifo frame=%" PRIu64 " qwords=%u begin_ns=%" PRIu64 " end_ns=%" PRIu64,
                         static_cast<uint64_t>(s_frame), read.qwords, static_cast<uint64_t>(trace_begin),
                         static_cast<uint64_t>(trace_end));
-    if (read.qwords == kTracedFifoQwords && TraceFifoIdentity()) {
+    if (TraceFifoIdentity() &&
+        (read.qwords == kTracedFifoQwords || read.qwords == 256 || read.qwords == 512 || read.qwords == 768)) {
       const std::string hash = SHA256Digest::HashHex(s_readback_buffer.data(), static_cast<size_t>(bytes));
       __android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
                           "gs_fifo_identity request=%" PRIu64 " begin_ns=%" PRIu64 " setup_ns=%" PRIu64 " sha256=%s",

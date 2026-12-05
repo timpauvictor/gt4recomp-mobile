@@ -2,6 +2,10 @@
 // Game-side GS stream backend; see gs_stream_client.hpp and docs/GS-STREAM-PROTOCOL.md section 7.
 #include "gs_stream_client.hpp"
 #include "gs_stream_sink.hpp"
+
+#ifdef __ANDROID__
+#include <chrono>
+#endif
 #ifdef GT4_GS_STREAM_ARMSX2
 #include "armsx2_gs_sink.hpp"
 #endif
@@ -1489,6 +1493,18 @@ std::string format_frame_summary(const FrameCosts &costs) {
 
 bool read_fifo(std::uint8_t *data, std::uint32_t qwords) {
   if (const InProcessSink *sink = hw_sink()) {
+#ifdef __ANDROID__
+    static const bool trace = std::getenv("GT4_GS_FIFO_DIGEST") != nullptr;
+    if (trace && (qwords == 256 || qwords == 512 || qwords == 768)) {
+      using namespace std::chrono;
+      const auto begin = duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();
+      sink->read_fifo(data, qwords);
+      const auto end = duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();
+      std::fprintf(stderr, "gt4_fifo_guest dst=%08x qwords=%u begin_ns=%lld end_ns=%lld\n",
+                   guest_address(data), qwords, static_cast<long long>(begin), static_cast<long long>(end));
+      return true;
+    }
+#endif
     sink->read_fifo(data, qwords);
     return true;
   }

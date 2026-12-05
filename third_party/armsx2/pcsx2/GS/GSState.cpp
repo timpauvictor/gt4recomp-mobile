@@ -3729,6 +3729,19 @@ void GSState::GIFRegHandlerTRXDIR(const GIFReg* RESTRICT r)
 			// they must not land in a buffer pending records still reference.
 			RotateTransferPayload();
 			m_tr.Init(m_env.TRXPOS, m_env.TRXREG, m_env.BITBLTBUF, false);
+#ifdef __ANDROID__
+			{
+				static const bool trace = std::getenv("GT4_GS_FIFO_DIGEST") != nullptr;
+				const u32 width = m_env.TRXREG.RRW;
+				const u32 height = m_env.TRXREG.RRH;
+				if (trace && m_env.BITBLTBUF.SPSM == PSMCT16 &&
+					((width == 64 && (height == 32 || height == 64)) || (width == 96 && height == 64)))
+					__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
+						"gs_fifo_trxdir_seen sbp=%u width=%u height=%u time_ns=%" PRIu64,
+						static_cast<unsigned>(m_env.BITBLTBUF.SBP), width, height,
+						static_cast<uint64_t>(GSVulkanWaitTiming::MonotonicNanoseconds()));
+			}
+#endif
 			break;
 		case 2: // local -> local
 			CheckWriteOverlap(true, true);
