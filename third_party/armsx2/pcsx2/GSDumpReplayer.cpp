@@ -47,6 +47,42 @@ struct FlareReplayTag
 	u64 hash = 0;
 };
 
+struct FlareCpuRow
+{
+	u32 generation = 0;
+	std::array<u8, 512> red{};
+};
+std::array<FlareCpuRow, 8> s_flare_cpu_rows;
+
+bool UseFlareCpuAlphaReference()
+{
+	static const bool enabled = std::getenv("GT4_FLARE_REPLAY_CPU_ALPHA") != nullptr;
+	return enabled;
+}
+
+bool ApplyFlareCpuAlpha(const FlareReplayTag& tag, const u8* data, std::vector<u8>& output)
+{
+	const FlareCpuRow& row = s_flare_cpu_rows[tag.generation % s_flare_cpu_rows.size()];
+	if (row.generation != tag.generation || tag.pixel >= row.red.size() || tag.bytes < 16)
+		return false;
+	const u32 red = row.red[tag.pixel];
+	u64 gif_tag[2];
+	std::memcpy(gif_tag, data, sizeof(gif_tag));
+	const u32 loops = static_cast<u32>(gif_tag[0]) & 0x7fffu;
+	const bool packed_xyzf = (gif_tag[0] >> 58) == (3ull << 2) &&
+		(gif_tag[1] & 0xfffull) == 0x412u && tag.bytes == 16u + loops * 48u;
+	if (!packed_xyzf || red == 0)
+		return false;
+	output.assign(data, data + tag.bytes);
+	// PACKED RGBAQ lies between ST and XYZF. Its alpha is the low byte of word 3.
+	for (u32 vertex = 0; vertex < loops; ++vertex)
+	{
+		u8& alpha = output[16u + vertex * 48u + 16u + 12u];
+		alpha = static_cast<u8>((static_cast<u32>(alpha) * red) / 255u);
+	}
+	return true;
+}
+
 const FlareReplayTag* FindFlareReplayTag(u32 packet)
 {
 	static const auto tags = [] {
@@ -442,6 +478,21 @@ void GSDumpReplayerCpuStep()
 							__android_log_print(ANDROID_LOG_ERROR, "GT4VulkanTiming", "gs_flare_replay_tag_error packet=%u", this_packet);
 							flare = nullptr;
 						}
+						else if (UseFlareCpuAlphaReference())
+						{
+							std::vector<u8> adjusted;
+							if (ApplyFlareCpuAlpha(*flare, packet.data, adjusted))
+							{
+								GSDumpReplayerSendPacketToMTGS(GIF_PATH_1, adjusted.data(), adjusted.size());
+								__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
+									"gs_flare_cpu_reference packet=%u generation=%u pixel=%u",
+									this_packet, flare->generation, flare->pixel);
+								break;
+							}
+							__android_log_print(ANDROID_LOG_ERROR, "GT4VulkanTiming",
+								"gs_flare_cpu_reference_error packet=%u", this_packet);
+							flare = nullptr;
+						}
 						else
 						{
 							const auto tag = *flare;
@@ -494,7 +545,15 @@ void GSDumpReplayerCpuStep()
 			{
 				const u32 generation = flare->generation;
 				static const bool gpu_only = std::getenv("GT4_FLARE_GPU_ONLY") != nullptr;
-				if (gpu_only)
+				if (UseFlareCpuAlphaReference())
+				{
+					MTGS::InitAndReadFIFO(arr.get(), size);
+					FlareCpuRow& row = s_flare_cpu_rows[generation % s_flare_cpu_rows.size()];
+					row.generation = generation;
+					for (size_t pixel = 0; pixel < row.red.size(); ++pixel)
+						row.red[pixel] = arr[pixel * 4];
+				}
+				else if (gpu_only)
 				{
 					MTGS::RunOnGSThread([generation]() {
 						std::array<u8, 129 * 16> ignored{};

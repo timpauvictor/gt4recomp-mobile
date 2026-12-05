@@ -1,5 +1,11 @@
 ## Retroid 2x experiments underway (2026-12-04)
 
+At 2x, the GPU-only flare shader matched the CPU opacity reference
+on all 124 composed Motegi frames and all eight ordinary FIFO
+replies in the augmented fixture. That comparison used the same
+visible flare geometry in both arms. Direct original VU parity,
+zero visibility, other scenes and broader FIFO identity are open.
+
 Two warm Motegi pairs favored the no-wait flare probe, which also
 hides the effect. Most game-side inputs for the faithful trial
 were regenerated and verified. A separately pinned recovery build
