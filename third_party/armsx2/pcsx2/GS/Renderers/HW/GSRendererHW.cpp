@@ -31,6 +31,7 @@
 
 #ifdef __ANDROID__
 #include <android/log.h>
+#include <time.h>
 #endif
 
 using PS_ATST  = GSShader::PS_ATST;
@@ -46,6 +47,24 @@ bool ClearCensusEnabled()
 		return value && std::strcmp(value, "1") == 0;
 	}();
 	return enabled;
+}
+
+void LogClearBenchmarkCPUTime(u64 frame)
+{
+	static const bool enabled = [] {
+		const char* benchmark = std::getenv("GT4_GS_CLEAR_CPU_BENCHMARK");
+		const char* parity = std::getenv("GT4_GS_PARITY_REPLAY");
+		return benchmark && parity && std::strcmp(benchmark, "1") == 0 && std::strcmp(parity, "1") == 0;
+	}();
+	if (!enabled)
+		return;
+	timespec cpu_time{};
+	if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &cpu_time) == 0)
+	{
+		const u64 ns = static_cast<u64>(cpu_time.tv_sec) * 1'000'000'000 + cpu_time.tv_nsec;
+		__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming", "gs_clear_cpu frame=%llu cpu_ns=%llu",
+			static_cast<unsigned long long>(frame), static_cast<unsigned long long>(ns));
+	}
 }
 
 bool CaptureGlareTexture(const std::string& prefix, GSTexture* texture, bool require_nonblack = false)
@@ -218,6 +237,8 @@ void GSRendererHW::VSync(u32 field, bool registers_written, bool idle_frame)
 {
 #ifdef __ANDROID__
 	m_mem.LogClearLifetime(++m_clear_census_frame);
+	m_mem.LogClearMemoryHash(m_clear_census_frame);
+	LogClearBenchmarkCPUTime(m_clear_census_frame);
 	if (ClearCensusEnabled())
 	{
 		__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
@@ -12520,7 +12541,8 @@ void GSRendererHW::ClearGSLocalMemory(const GSOffset& off, const GSVector4i& r, 
 				current_page &= (GS_MAX_PAGES - 1);
 				m_mem.MarkPageRangeWritten(current_page, pages_wide);
 #ifdef __ANDROID__
-				m_mem.TraceClearRange(current_page, pages_wide, eligible);
+				if (m_mem.TraceClearRange(current_page, pages_wide, eligible, vert_color))
+					continue;
 #endif
 				GSVector4i* ptr = reinterpret_cast<GSVector4i*>(m_mem.m_vm8 + current_page * GS_PAGE_SIZE);
 				GSVector4i* const ptr_end = ptr + iterations_per_page;

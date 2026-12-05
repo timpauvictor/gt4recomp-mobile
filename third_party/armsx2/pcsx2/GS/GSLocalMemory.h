@@ -485,6 +485,10 @@ public:
 	GSClut m_clut;
 #ifdef __ANDROID__
 	const bool m_trace_clear_lifetime;
+	const bool m_defer_clears;
+	const bool m_defer_clears_live;
+	bool m_logged_deferred_clear = false;
+	mutable std::array<u32, GS_MAX_PAGES> m_deferred_clear_values{};
 	mutable GSClearLifetime<GS_MAX_PAGES> m_clear_lifetime;
 #endif
 
@@ -585,30 +589,41 @@ public:
 
 	void TraceClearUnknown(const char* operation = __builtin_FUNCTION()) const
 	{
-		if (m_trace_clear_lifetime && m_clear_lifetime.Pending())
+		if ((m_trace_clear_lifetime || m_defer_clears) && m_clear_lifetime.Pending())
 			CensorClearLifetimes(operation);
 	}
-	void TraceClearRange(u32 first, u32 count, bool eligible)
+	// Return true only when the caller can omit the physical store.
+	bool TraceClearRange(u32 first, u32 count, bool eligible, u32 value = 0)
 	{
-		if (!m_trace_clear_lifetime)
-			return;
+		if (!m_trace_clear_lifetime && !m_defer_clears)
+			return false;
 		if (first + count > GS_MAX_PAGES)
 		{
 			TraceClearUnknown();
-			return;
+			return false;
 		}
+		const bool defer = eligible && m_defer_clears && (!m_defer_clears_live || CanDeferLiveClear());
 		for (u32 page = first; page < first + count; ++page)
 		{
-			if (eligible)
+			if ((eligible && m_trace_clear_lifetime && !m_defer_clears) || defer)
+			{
 				m_clear_lifetime.Clear(page);
+				if (defer)
+					m_deferred_clear_values[page] = value;
+			}
 			else
-				m_clear_lifetime.Resolve(page, ClearUse::PartialWrite);
+			{
+				ResolveClearPage(page, ClearUse::PartialWrite);
+			}
 		}
+		if (defer && !m_logged_deferred_clear)
+			LogFirstDeferredClear();
+		return defer;
 	}
 
 	void TraceClearRect(const GSOffset& off, const GSVector4i& r, ClearUse use) const
 	{
-		if (!m_trace_clear_lifetime || !m_clear_lifetime.Pending())
+		if ((!m_trace_clear_lifetime && !m_defer_clears) || !m_clear_lifetime.Pending())
 			return;
 		if (!HasPageSet(r))
 		{
@@ -616,14 +631,24 @@ public:
 			return;
 		}
 		off.loopBlocks(r, [this, use](u32 block) {
-			m_clear_lifetime.Resolve(block % GS_MAX_BLOCKS / GS_BLOCKS_PER_PAGE, use);
+			ResolveClearPage(block % GS_MAX_BLOCKS / GS_BLOCKS_PER_PAGE, use);
 		});
 	}
 
 	void LogClearLifetime(u64 frame) const;
+	void LogClearMemoryHash(u64 frame) const;
 
 private:
 	void CensorClearLifetimes(const char* operation) const;
+	void MaterializeClearPage(u32 page) const;
+	bool CanDeferLiveClear() const;
+	void LogFirstDeferredClear();
+	void ResolveClearPage(u32 page, ClearUse use) const
+	{
+		if (m_defer_clears && use != ClearUse::FullOverwrite && m_clear_lifetime.Contains(page))
+			MaterializeClearPage(page);
+		m_clear_lifetime.Resolve(page, use);
+	}
 public:
 #else
 	__forceinline u8* vm8() const { return m_vm8; }
@@ -761,10 +786,10 @@ public:
 	const u8* ReadBlockSpan(u32 block, u32 count) const
 	{
 #ifdef __ANDROID__
-		if (m_trace_clear_lifetime && m_clear_lifetime.Pending())
+		if ((m_trace_clear_lifetime || m_defer_clears) && m_clear_lifetime.Pending())
 		{
 			for (u32 i = 0; i < count; ++i)
-				m_clear_lifetime.Resolve((block + i) % GS_MAX_BLOCKS / GS_BLOCKS_PER_PAGE, ClearUse::Read);
+				ResolveClearPage((block + i) % GS_MAX_BLOCKS / GS_BLOCKS_PER_PAGE, ClearUse::Read);
 		}
 #endif
 		return &m_vm8[(block % GS_MAX_BLOCKS) << 8];
@@ -773,8 +798,8 @@ public:
 	u8* WriteBlockPtr(u32 block)
 	{
 #ifdef __ANDROID__
-		if (m_trace_clear_lifetime)
-			m_clear_lifetime.Resolve(block % GS_MAX_BLOCKS / GS_BLOCKS_PER_PAGE, ClearUse::PartialWrite);
+		if (m_trace_clear_lifetime || m_defer_clears)
+			ResolveClearPage(block % GS_MAX_BLOCKS / GS_BLOCKS_PER_PAGE, ClearUse::PartialWrite);
 #endif
 		return &m_vm8[(block % GS_MAX_BLOCKS) << 8];
 	}

@@ -5304,6 +5304,7 @@ struct DrawScreenConfig
 {
 	DrawScreenMode mode = DrawScreenMode::Off;
 	u32 ordinary_key = 0;
+	bool log_omissions = true;
 };
 
 DrawScreenConfig ReadDrawScreenConfig()
@@ -5313,14 +5314,16 @@ DrawScreenConfig ReadDrawScreenConfig()
 	if (!replay || std::string_view(replay) != "1" || !selection)
 		return {};
 	const std::string_view mode(selection);
+	const char* silent = std::getenv("GT4_GS_DRAW_SCREEN_SILENT");
+	const bool log_omissions = !silent || std::string_view(silent) != "1";
 	if (mode == "trace")
 		return {DrawScreenMode::Trace};
 	if (mode == "glare")
-		return {DrawScreenMode::Glare};
+		return {DrawScreenMode::Glare, 0, log_omissions};
 	if (mode.starts_with("ordinary:"))
 	{
 		if (const auto key = StringUtil::FromChars<u32>(mode.substr(9), 16))
-			return {DrawScreenMode::Ordinary, *key};
+			return {DrawScreenMode::Ordinary, *key, log_omissions};
 	}
 	return {};
 }
@@ -5354,7 +5357,7 @@ void GSDeviceVK::Draw(const GSHWDrawConfig& config, int offset, int count)
 			ps.blend_a == 0 && ps.blend_b == 2 && ps.blend_c == 1 && ps.blend_d == 1;
 		const bool omit = (screen.mode == DrawScreenMode::Glare && glare) ||
 			(screen.mode == DrawScreenMode::Ordinary && !uses_feedback && key == screen.ordinary_key);
-		if (screen.mode == DrawScreenMode::Trace || omit)
+		if (screen.mode == DrawScreenMode::Trace || (omit && screen.log_omissions))
 		{
 			__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
 				"vk_draw_screen key=%06x feedback=%d glare=%d omit=%d indices=%d",

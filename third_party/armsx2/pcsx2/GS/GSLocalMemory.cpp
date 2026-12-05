@@ -9,6 +9,7 @@
 #include <atomic>
 #include <unordered_set>
 #ifdef __ANDROID__
+#include "GS/GSXXH.h"
 #include <android/log.h>
 #include <cstdlib>
 #include <cstring>
@@ -54,14 +55,30 @@ GSLocalMemory::readImage GSLocalMemory::m_readImageX;
 
 //
 
+#ifdef __ANDROID__
+namespace
+{
+bool LiveDeferredClearsRequested()
+{
+	const char* value = std::getenv("GT4_GS_DEFER_CLEARS");
+	return value && std::strcmp(value, "live") == 0;
+}
+
+bool ParityClearOption(const char* name)
+{
+	const char* value = std::getenv(name);
+	const char* replay = std::getenv("GT4_GS_PARITY_REPLAY");
+	return value && replay && std::strcmp(value, "1") == 0 && std::strcmp(replay, "1") == 0;
+}
+} // namespace
+#endif
+
 GSLocalMemory::GSLocalMemory()
 	: m_clut(this)
 #ifdef __ANDROID__
-	, m_trace_clear_lifetime([] {
-		const char* value = std::getenv("GT4_GS_CLEAR_LIFETIME");
-		const char* replay = std::getenv("GT4_GS_PARITY_REPLAY");
-		return value && replay && std::strcmp(value, "1") == 0 && std::strcmp(replay, "1") == 0;
-	}())
+	, m_trace_clear_lifetime(ParityClearOption("GT4_GS_CLEAR_LIFETIME"))
+	, m_defer_clears(ParityClearOption("GT4_GS_DEFER_CLEARS") || LiveDeferredClearsRequested())
+	, m_defer_clears_live(LiveDeferredClearsRequested())
 #endif
 {
 	// The memset below is not a mark, so a fresh memory reads as entirely unseen by the dirty bitmap.
@@ -1015,11 +1032,49 @@ GSOffset::PageLooper GSOffset::pageLooperForRect(const GSVector4i& rect) const
 }
 
 #ifdef __ANDROID__
+bool GSLocalMemory::CanDeferLiveClear() const
+{
+	// The diagnostic live path is limited to a synchronous hardware GS.
+	return GSConfig.UseHardwareRenderer() && !GSConfig.BackThreadResolved &&
+		GSConfig.HWDownloadMode == GSHardwareDownloadMode::Enabled;
+}
+
+void GSLocalMemory::LogFirstDeferredClear()
+{
+	m_logged_deferred_clear = true;
+	__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming", "gs_defer_clears enabled mode=%s",
+		m_defer_clears_live ? "live" : "parity");
+}
+
+void GSLocalMemory::MaterializeClearPage(u32 page) const
+{
+	u32* destination = reinterpret_cast<u32*>(m_vm8 + page * GS_PAGE_SIZE);
+	std::fill_n(destination, GS_PAGE_SIZE / sizeof(u32), m_deferred_clear_values[page]);
+}
+
 void GSLocalMemory::CensorClearLifetimes(const char* operation) const
 {
-	__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming", "gs_clear_censor operation=%s pages=%llu",
-		operation, static_cast<unsigned long long>(m_clear_lifetime.Pending()));
+	if (m_trace_clear_lifetime)
+		__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming", "gs_clear_censor operation=%s pages=%llu",
+			operation, static_cast<unsigned long long>(m_clear_lifetime.Pending()));
+	if (m_defer_clears)
+	{
+		for (u32 page = 0; page < GS_MAX_PAGES; ++page)
+		{
+			if (m_clear_lifetime.Contains(page))
+				MaterializeClearPage(page);
+		}
+	}
 	m_clear_lifetime.ResolveAll(ClearUse::Unknown);
+}
+
+void GSLocalMemory::LogClearMemoryHash(u64 frame) const
+{
+	static const bool enabled = ParityClearOption("GT4_GS_CLEAR_MEMORY_HASH");
+	if (!enabled)
+		return;
+	__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming", "gs_clear_memory frame=%llu hash=%016llx",
+		static_cast<unsigned long long>(frame), static_cast<unsigned long long>(GSXXH3_64bits(vm8(), m_vmsize)));
 }
 
 void GSLocalMemory::LogClearLifetime(u64 frame) const

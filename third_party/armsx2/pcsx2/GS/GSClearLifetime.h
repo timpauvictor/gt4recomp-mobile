@@ -40,6 +40,7 @@ public:
 		m_pending_count = 0;
 	}
 
+	bool Contains(std::size_t page) const { return m_pending.test(page); }
 	std::uint64_t Clears() const { return m_clears; }
 	std::uint64_t Pending() const { return m_pending_count; }
 	std::uint64_t Resolved(Use use) const { return m_resolved[static_cast<std::size_t>(use)]; }

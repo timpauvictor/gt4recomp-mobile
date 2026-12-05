@@ -4321,18 +4321,18 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 
 ### TASK-267 — Screen Retroid draw families for safe elimination (2026-12-04)
 
-- **State:** In progress. The diagnostic Android renderer builds and replays the fixed Motegi control. Omission and held-out checks are underway.
+- **State:** Screen complete. The glare and ordinary omissions changed frames and FIFO replies. No visibility rule advanced.
 - **Acceptance:** Show measurable savings and exact frames and FIFO replies on held-out captures before implementing a conservative visibility rule.
 - **Plan:** [Draw elimination](docs/journal/2026-12-04.md#1-find-draws-we-can-eliminate).
 
 ### TASK-268 — Measure and test deferred GS page clears on Retroid (2026-12-04)
 
-- **State:** In progress. The first 34-frame Motegi capture contains 3,108 eligible page clears. Access lifetime measurement is pending.
+- **State:** In progress. The deferred prototype matched fixed output and full GS memory, and saved about 2.3% renderer-thread CPU in paired replay. Warm live comparison underway.
 - **Acceptance:** Quantify avoidable clear traffic, preserve exact GS memory and output, and beat the existing page stores after bookkeeping.
 - **Plan:** [Deferred clear writes](docs/journal/2026-12-04.md#2-defer-writes-for-cleared-gs-memory-pages).
 
 ### TASK-269 — Evaluate same-frame GPU flare visibility on Retroid (2026-12-04)
 
-- **State:** In progress. Both warm 2x Motegi pairs favored no-wait. A faithful trial needs the pinned Android game-side build inputs.
+- **State:** Directional gate passed. A faithful producer and consumer trial awaits the pinned Android game-build inputs.
 - **Acceptance:** Measure the warm Motegi no-wait comparison. For a faithful candidate, remove the tagged round trips while preserving unrelated FIFO replies, visual quality, and simulation timing, and improve warm 2x pacing.
 - **Plan:** [GPU flare visibility](docs/journal/2026-12-04.md#3-keep-flare-visibility-on-the-gpu).
