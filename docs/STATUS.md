@@ -3,8 +3,9 @@
 At 2x, the GPU-only flare shader matched the CPU opacity reference
 on all 124 composed Motegi frames and all eight ordinary FIFO
 replies in the augmented fixture. That comparison used the same
-visible flare geometry in both arms. Forcing zero in the shader
-also matched the empty-draw control on all 124 frames. Direct
+visible flare geometry in both arms. Injecting zero atlas texels
+with the unchanged shader matched the empty-draw control on all
+124 frames and all eight ordinary FIFO replies. Direct
 original VU parity, natural zero visibility, other scenes and
 broader FIFO identity are open.
 
