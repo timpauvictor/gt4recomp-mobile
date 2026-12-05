@@ -16,9 +16,11 @@ cases semantically. A paired original-packet replay matched all
 50 ordinary CT32 reads preserved all frames and FIFO hashes.
 Late Infineon exposed 40 tagged reads and no supported draw
 packets in the capture. A Clubman Stage Route 5 night comparison
-matched all 124 frames and covered 480 tagged packets. Exact
-fallback for unrecognized consumers, explicit camera changes and
-mixed reads outside the tested CT32 rectangles remain open.
+matched all 124 frames and covered 480 tagged packets. A separate
+night camera-change fixture matched all 124 frames and covered
+20 tagged packets. Exact fallback for unrecognized consumers,
+live simulation identity, and mixed reads outside the tested
+CT32 rectangles remain open.
 
 Two warm Motegi pairs favored the no-wait flare probe, which also
 hides the effect. Most game-side inputs for the faithful trial
