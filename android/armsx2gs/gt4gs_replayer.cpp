@@ -256,10 +256,14 @@ bool DoGif(const Record &record) {
   if (gif.path == 1 && gif.reserved1 != 0) {
     const u32 pixel = gif.reserved0[0] | (static_cast<u32>(gif.reserved0[1]) << 8);
     if (pixel < proto::kFlareTablePixels) {
-      const std::string hash = SHA256Digest::HashHex(data, gif.bytes);
+      u64 hash = 0xCBF29CE484222325ull;
+      for (u32 i = 0; i < gif.bytes; ++i) {
+        hash ^= data[i];
+        hash *= 0x100000001B3ull;
+      }
       __android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
-                          "gs_flare_path1 generation=%u pixel=%u qwords=%u sha256=%s",
-                          gif.reserved1, pixel, gif.bytes / 16u, hash.c_str());
+                          "gs_flare_path1 generation=%u pixel=%u qwords=%u fnv=%016" PRIx64,
+                          gif.reserved1, pixel, gif.bytes / 16u, static_cast<uint64_t>(hash));
     }
   }
   SendGif(gif.path, data, gif.bytes);

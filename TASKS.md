@@ -4333,6 +4333,6 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 
 ### TASK-269 — Evaluate same-frame GPU flare visibility on Retroid (2026-12-04)
 
-- **State:** Directional gate passed. Android recovery build completed Motegi at 2x. The tagged trace matched all 120 guest flare generations to real renderer FIFO replies and checked 1,360 consumer coordinates. Live Motegi matched 2,696 VU samples to exact ranges and identified their PATH1 continuations. A forced-zero trial identified the short branch packet sequences. The renderer queue can carry PATH1 generation and pixel tags. End-to-end draw tagging and the faithful GPU trial are pending.
+- **State:** Directional gate passed. Android recovery build completed Motegi at 2x. The tagged trace matched all 120 guest flare generations to real renderer FIFO replies and checked 1,360 consumer coordinates. Live Motegi matched 2,696 VU samples to exact ranges and identified their PATH1 continuations. A forced-zero trial identified the short branch packet sequences. The renderer queue can carry PATH1 generation and pixel tags. The live worker-to-renderer PATH1 join matched 2,706 packets. GS draw scoping and the faithful GPU trial are pending.
 - **Acceptance:** Measure the warm Motegi no-wait comparison. For a faithful candidate, remove the tagged round trips while preserving unrelated FIFO replies, visual quality, and simulation timing, and improve warm 2x pacing.
 - **Plan:** [GPU flare visibility](docs/journal/2026-12-04.md#3-keep-flare-visibility-on-the-gpu).

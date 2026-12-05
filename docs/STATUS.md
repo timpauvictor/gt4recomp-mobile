@@ -9,8 +9,9 @@ checked 1,360 consumer coordinates. The follow-up matched 2,696
 VU samples and identified their two PATH1 continuations in live
 Motegi. Forced zero visibility kept the 4-qword packet and
 replaced the long effect packets with 1-qword packets. The
-renderer queue accepts generation and pixel metadata. Live
-delivery of those tags to the draw path and the GPU trial are pending.
+renderer queue matched the live VU tags on 2,706 PATH1 packets.
+The GPU conversion region covered every traced sample. GS draw
+scoping and the GPU timing trial are pending.
 Both broad draw omissions failed output
 parity. The deferred-clear prototype matched full GS memory on
 two fixed captures and reduced renderer-thread CPU time by about
