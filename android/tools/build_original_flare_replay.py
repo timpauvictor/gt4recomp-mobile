@@ -22,7 +22,7 @@ def read_pairs(path):
         key, fingerprint, full_qwords, original_qwords, red = PAIR_HEADER.unpack_from(data, offset)
         offset += PAIR_HEADER.size
         end = offset + original_qwords * 16
-        if (full_qwords not in (121, 187) or end > len(data) or
+        if (full_qwords not in (85, 121, 187) or end > len(data) or
                 not ((red == 0 and original_qwords == 1) or (0 < red <= 255 and original_qwords == full_qwords))):
             raise ValueError(f"Invalid paired packet at byte {offset - PAIR_HEADER.size}")
         original = data[offset:end]

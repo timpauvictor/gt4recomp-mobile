@@ -4076,7 +4076,7 @@ void GSBeginFlarePacketTrace(u32 generation, u32 pixel, u32 qwords)
 		s_apply_flare_vertices = g_gs_device->GetRenderAPI() == RenderAPI::Vulkan &&
 			GSDeviceVK::GetInstance()->GetFlareVertexAtlas() != nullptr;
 #endif
-		if (found && (qwords == 187 || qwords == 121) && generation < (1u << 14) &&
+		if (found && (qwords == 187 || qwords == 121 || qwords == 85) && generation < (1u << 14) &&
 			(s_apply_flare_vertices || std::getenv("GT4_FLARE_TRACE_VERTICES") != nullptr))
 		{
 			s_trace_flare_vertices = true;

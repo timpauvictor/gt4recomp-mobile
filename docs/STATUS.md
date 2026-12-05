@@ -22,7 +22,10 @@ night camera-change fixture matched all 124 frames and covered
 rejects, 104 ordered GPU accepts and 2,343 resolved lookups.
 The ordered pacing bracket measured 22 and 13 late gaps on
 accurate FIFO and two and one on GPU. Broader game-side
-qualification and mixed FIFO formats remain open. Two exact
+qualification remains open. A mixed CT32/CT24/CT16/CT16S
+fixture matched 50 ordinary FIFO replies and all 124 frames.
+Late Infineon uses 85-qword sun packets, with paired frame
+parity still pending. Two exact
 replays and one GPU replay matched all 1,905 sampled Motegi
 race clocks and dynamics digests. The snapshot differed only
 in the substituted visibility buffer.
