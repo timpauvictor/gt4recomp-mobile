@@ -7,9 +7,10 @@ visible flare geometry in both arms. Injecting zero atlas texels
 with the unchanged shader matched the empty-draw control on all
 124 frames and all eight ordinary FIFO replies. An untagged
 control matched 244 frames and 55 ordinary FIFO replies with
-the GPU-only setting off and on. Direct original VU parity,
-natural zero visibility, another flare-active scene and broader
-mixed FIFO identity are open.
+the GPU-only setting off and on. Original VU tracing confirmed
+empty GIF tags for 62 naturally zero samples as well as the
+forced-zero branch. Direct original VU frame parity, another
+flare-active scene and broader mixed FIFO identity are open.
 
 Two warm Motegi pairs favored the no-wait flare probe, which also
 hides the effect. Most game-side inputs for the faithful trial
