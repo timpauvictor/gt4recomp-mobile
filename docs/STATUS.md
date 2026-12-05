@@ -14,8 +14,10 @@ forced-zero branch. A same-input VU comparison matched all
 cases semantically. A paired original-packet replay matched all
 124 composed frames, including 52 naturally zero packets. Adding
 50 ordinary CT32 reads preserved all frames and FIFO hashes.
-Another flare-active scene and mixed reads outside those CT32
-rectangles are open.
+Late Infineon exposed 40 tagged reads and no supported draw
+packets in the capture. Exact fallback for unrecognized consumers,
+other flare-active scenes and mixed reads outside those CT32
+rectangles remain open.
 
 Two warm Motegi pairs favored the no-wait flare probe, which also
 hides the effect. Most game-side inputs for the faithful trial
