@@ -2,6 +2,7 @@
 // Private accurate-FIFO trace. This file is included only by the generated EE copy.
 #include "gs_stream/gs_stream_client.hpp"
 
+#include <charconv>
 #include <cinttypes>
 #include <cstdio>
 #include <cstdlib>
@@ -40,8 +41,20 @@ std::uint32_t read_limit() {
     static const std::uint32_t limit = [] {
         const char *value = std::getenv("GT4_FLARE_ORDERED_LIGHT_TRIAL");
         const char *extended = std::getenv("GT4_FLARE_EXTENDED_MEASUREMENT");
-        return value && std::strcmp(value, "1") == 0 && extended && std::strcmp(extended, "1") == 0
-            ? 4096u : kTraceGenerations;
+        if (!value || std::strcmp(value, "1") != 0 || !extended || std::strcmp(extended, "1") != 0)
+            return kTraceGenerations;
+        constexpr std::uint32_t default_limit = 4096;
+        constexpr std::uint32_t maximum_test_limit = 8192;
+        const char *override_limit = std::getenv("GT4_FLARE_MEASUREMENT_LIMIT");
+        if (!override_limit)
+            return default_limit;
+        std::uint32_t result = 0;
+        const char *end = override_limit + std::strlen(override_limit);
+        const auto parsed = std::from_chars(override_limit, end, result);
+        if (parsed.ec == std::errc{} && parsed.ptr == end && result >= default_limit && result <= maximum_test_limit)
+            return result;
+        std::fprintf(stderr, "gt4_flare_measurement_limit_invalid using=%u\n", default_limit);
+        return default_limit;
     }();
     return limit;
 }

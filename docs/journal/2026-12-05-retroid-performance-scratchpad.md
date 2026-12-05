@@ -31,3 +31,38 @@ difference. A moved-cutoff control should test how much the cutoff
 itself explains. The harness restored and verified the play profile.
 Raw evidence and the matched-window report are under ignored
 `private/flare-build-recovery/play-flare-cutoff/gpu-installed/`.
+
+## Moved-cutoff control
+
+Both arms used the same ARM64 Release APK, 2× Motegi West B-Spec,
+the Mustang and cloned caches with hybrid fallback. The test-only
+`GT4_FLARE_MEASUREMENT_LIMIT` override applies only to the extended
+ordered trial. The installed play profile still uses 4,096. The
+higher arm retried after an Android notification obscured the title.
+The two successful races followed the same menu sequence, with no
+deterministic guest input replay.
+
+Five-second windows leave half a second on either side of each marker.
+Each covered 4.982 seconds of presented frames. Android thermal status
+was zero before and after both runs.
+
+| Trial limit | Marker | Race seconds | Readback wall time before → after | Gaps over 20 ms before → after |
+| --- | --- | ---: | ---: | ---: |
+| 4,096 | 4,096 | 116.962 | 0 → 205.659 ms | 4 → 2 |
+| 4,352 | 4,096 | 118.670 | 0 → 0 ms | 1 → 2 |
+| 4,352 | 4,352 | 126.051 | 0 → 313.221 ms | 1 → 9 |
+
+The heavy readback waits moved with the cutoff. Gap counts did not
+move consistently across both runs. Both caps ended on GPU-owned
+replies and the measured windows had no atlas misses. The runner
+restored and verified the user's APK and debug profile. The comparison
+is in ignored `private/flare-build-recovery/moved-flare-cutoff/comparison.json`.
+The candidate APK SHA-256 is
+`a147a20925c63467b6b09ed8424f6d23dc41621d4e099f92682a216a345e996f`.
+
+The atlas already has eight rolling rows. GS packet lookup checks
+the full generation while the shader indexes the row using three
+generation bits. A longer-lived implementation can retain full
+generation identity on the CPU and encode the physical row at the
+vertex boundary, subject to verifying ordering between the last
+draw sampling a row and the next write to it.
