@@ -5,9 +5,11 @@ on all 124 composed Motegi frames and all eight ordinary FIFO
 replies in the augmented fixture. That comparison used the same
 visible flare geometry in both arms. Injecting zero atlas texels
 with the unchanged shader matched the empty-draw control on all
-124 frames and all eight ordinary FIFO replies. Direct
-original VU parity, natural zero visibility, other scenes and
-broader FIFO identity are open.
+124 frames and all eight ordinary FIFO replies. An untagged
+control matched 244 frames and 55 ordinary FIFO replies with
+the GPU-only setting off and on. Direct original VU parity,
+natural zero visibility, another flare-active scene and broader
+mixed FIFO identity are open.
 
 Two warm Motegi pairs favored the no-wait flare probe, which also
 hides the effect. Most game-side inputs for the faithful trial
