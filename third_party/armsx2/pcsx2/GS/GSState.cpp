@@ -8,6 +8,9 @@
 #ifdef __ANDROID__
 #include "GS/Renderers/Vulkan/GSVulkanGPUFrameTiming.h"
 #include "GS/Renderers/HW/GSTextureCache.h"
+#ifdef ENABLE_VULKAN
+#include "GS/Renderers/Vulkan/GSDeviceVK.h"
+#endif
 #include <optional>
 #endif
 #include "GS/GSSpriteCover.h"
@@ -4047,6 +4050,7 @@ struct FlarePacketTrace
 };
 thread_local FlarePacketTrace s_flare_packet_trace;
 thread_local bool s_trace_flare_vertices = false;
+thread_local bool s_apply_flare_vertices = false;
 constexpr u32 kFlareVertexMarker = 1u << 31;
 constexpr u32 kVertexFogMask = 0xffu;
 
@@ -4062,8 +4066,12 @@ void GSBeginFlarePacketTrace(u32 generation, u32 pixel, u32 qwords)
 	if (generation != 0 && std::getenv("GT4_FLARE_GPU_SNAPSHOT") != nullptr)
 	{
 		const bool found = g_texture_cache && g_texture_cache->FindFlareVisibility(generation, pixel);
+#ifdef ENABLE_VULKAN
+		s_apply_flare_vertices = g_gs_device->GetRenderAPI() == RenderAPI::Vulkan &&
+			GSDeviceVK::GetInstance()->GetFlareVertexAtlas() != nullptr;
+#endif
 		if (found && (qwords == 187 || qwords == 121) && generation < (1u << 14) &&
-			std::getenv("GT4_FLARE_TRACE_VERTICES") != nullptr)
+			(s_apply_flare_vertices || std::getenv("GT4_FLARE_TRACE_VERTICES") != nullptr))
 		{
 			s_trace_flare_vertices = true;
 			s_flare_packet_trace.vertex_tag = kFlareVertexMarker | (generation << 17) | (pixel << 8);
@@ -4175,9 +4183,10 @@ void GSState::FlushPrim()
 
 		// This observer never changes the data submitted to the renderer. The
 		// carry-over vertices copied above keep their provenance for the next draw.
-		for (u32 vertex = 0; vertex < tail; ++vertex)
-			if ((m_vertex->buff[vertex].FOG & kFlareVertexMarker) != 0)
-				m_vertex->buff[vertex].FOG &= kVertexFogMask;
+		if (!s_apply_flare_vertices)
+			for (u32 vertex = 0; vertex < tail; ++vertex)
+				if ((m_vertex->buff[vertex].FOG & kFlareVertexMarker) != 0)
+					m_vertex->buff[vertex].FOG &= kVertexFogMask;
 	}
 #endif
 

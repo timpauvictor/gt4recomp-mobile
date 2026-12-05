@@ -10,6 +10,9 @@
 #include "GS/GSUtil.h"
 #include "GS/GSXXH.h"
 #include "GS/Renderers/Vulkan/GSVulkanWaitTiming.h"
+#if defined(__ANDROID__) && defined(ENABLE_VULKAN)
+#include "GS/Renderers/Vulkan/GSDeviceVK.h"
+#endif
 #include "GSExactDirtyMapping.h"
 #include "GSTargetRebase.h"
 
@@ -8539,6 +8542,17 @@ void GSTextureCache::Read(Target* t, const GSVector4i& r, bool force_synchronous
 				if (retained->texture)
 					g_gs_device->Recycle(retained->texture);
 				*retained = {tmp, s_flare_read_generation, static_cast<u32>(r.width())};
+#ifdef ENABLE_VULKAN
+				if (g_gs_device->GetRenderAPI() == RenderAPI::Vulkan)
+				{
+					if (GSTextureVK* atlas = GSDeviceVK::GetInstance()->GetFlareVertexAtlas())
+					{
+						const u32 row = s_flare_read_generation % m_flare_visibility.size();
+						g_gs_device->CopyRect(tmp, atlas, drc, 0, row);
+						atlas->TransitionToLayout(GSTextureVK::Layout::VertexReadOnly);
+					}
+				}
+#endif
 				if (std::getenv("GT4_FLARE_VERIFY_ATLAS") != nullptr)
 				{
 					if (!m_flare_visibility_atlas)

@@ -981,6 +981,9 @@ public:
 	GSDeviceVK();
 	~GSDeviceVK() override;
 
+#ifdef __ANDROID__
+	GSTextureVK* GetFlareVertexAtlas() const { return m_flare_vertex_atlas.get(); }
+#endif
 	__fi static GSDeviceVK* GetInstance() { return static_cast<GSDeviceVK*>(g_gs_device.get()); }
 
 	// Returns a list of Vulkan-compatible GPUs.
@@ -1291,6 +1294,10 @@ private:
 	VkPipeline m_current_pipeline = VK_NULL_HANDLE;
 
 	std::unique_ptr<GSTextureVK> m_null_texture;
+#ifdef __ANDROID__
+	std::unique_ptr<GSTextureVK> m_flare_vertex_atlas;
+	std::string m_flare_vertex_source;
+#endif
 	VkFramebuffer m_null_framebuffer;
 
 	// current pipeline selector - we save this in the struct to avoid re-zeroing it every draw

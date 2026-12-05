@@ -15,8 +15,9 @@ parser verified 2,712 tagged packets and showed visible flare
 geometry shares draw batches. The retained 2x GPU rows matched
 all 120 reference FIFO red-channel rows. The vertex trace found
 zero mixed samples across 56,425 tagged triangles. All 120 rows
-matched after copying to one Vulkan texture. Shader sampling and
-the timing trial are pending.
+matched after copying to one Vulkan texture. The flare shader
+ran live at 2x with both hybrid fallback pipelines initialized.
+Pixel parity, wait elimination, and the timing trial are pending.
 Both broad draw omissions failed output
 parity. The deferred-clear prototype matched full GS memory on
 two fixed captures and reduced renderer-thread CPU time by about

@@ -33,6 +33,7 @@ public:
 		// filled it made visible to the dispatch, nor is the dispatch's read ordered before whatever
 		// overwrites the image next. Anything a compute shader samples uses this instead.
 		ComputeReadOnly,
+		VertexReadOnly,
 		General,
 		Count
 	};

@@ -1470,6 +1470,9 @@ bool GSDeviceVK::CreateGlobalDescriptorPool()
 	static constexpr const VkDescriptorPoolSize pool_sizes[] = {
 		{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 2 * MAX_TFX_UBO_DESCRIPTOR_SETS},
 		{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2 * MAX_TFX_UBO_DESCRIPTOR_SETS + 1},
+#ifdef __ANDROID__
+		{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, MAX_TFX_UBO_DESCRIPTOR_SETS},
+#endif
 	};
 
 	VkDescriptorPoolCreateInfo pool_create_info = {VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, nullptr,
@@ -3714,6 +3717,32 @@ bool GSDeviceVK::Create(GSVSyncMode vsync_mode, bool allow_present_throttle)
 	m_verify_hybrid_tfx = verify && std::string_view(verify) == "1";
 	m_try_hybrid_tfx = m_verify_hybrid_tfx || (hybrid && std::string_view(hybrid) == "1");
 	m_force_tfx_miss = miss && std::string_view(miss) == "1";
+#endif
+#ifdef __ANDROID__
+	if (std::getenv("GT4_FLARE_GPU_SHADER") != nullptr)
+	{
+		const auto flare = ReadShaderSource("shaders/vulkan/tfx-flare.glsl");
+		if (!flare)
+			return false;
+		m_flare_vertex_source = m_tfx_source;
+		const auto patch = [this](std::string_view from, std::string_view to) {
+			const size_t at = m_flare_vertex_source.find(from);
+			if (at == std::string::npos)
+				return false;
+			m_flare_vertex_source.replace(at, from.size(), to);
+			return true;
+		};
+		constexpr std::string_view entry = "#if VS_EXPAND == VS_EXPAND_NONE";
+		if (!patch(entry, *flare + "\n" + std::string(entry)) ||
+			!patch("vsOut.c = vec4(a_c);",
+				"uvec4 color = a_c; ApplyGT4Flare(a_f, color, gl_Position); vsOut.c = vec4(color);") ||
+			!patch("vtx.c = a_c;", "ApplyGT4Flare(a_f, a_c, vtx.p); vtx.c = a_c;"))
+			return false;
+		m_flare_vertex_atlas.reset(static_cast<GSTextureVK*>(CreateTexture(64, 8, 1, GSTexture::Format::Color)));
+		if (!m_flare_vertex_atlas)
+			return false;
+		m_flare_vertex_atlas->TransitionToLayout(GSTextureVK::Layout::VertexReadOnly);
+	}
 #endif
 	if (!CreatePipelineLayouts())
 	{
@@ -6961,6 +6990,10 @@ bool GSDeviceVK::CreatePipelineLayouts()
 	}
 	if (m_features.aa1)
 		dslb.AddBinding(3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT);
+#ifdef __ANDROID__
+	if (m_flare_vertex_atlas)
+		dslb.AddBinding(4, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_VERTEX_BIT);
+#endif
 	if ((m_tfx_ubo_ds_layout = dslb.Create(dev)) == VK_NULL_HANDLE)
 		return false;
 	Vulkan::SetObjectName(dev, m_tfx_ubo_ds_layout, "TFX UBO descriptor layout");
@@ -8262,6 +8295,13 @@ void GSDeviceVK::DestroyResources()
 		vkDestroyFramebuffer(m_device, m_null_framebuffer, nullptr);
 	}
 
+#ifdef __ANDROID__
+	if (m_flare_vertex_atlas)
+	{
+		m_flare_vertex_atlas->Destroy(false);
+		m_flare_vertex_atlas.reset();
+	}
+#endif
 	if (m_null_texture)
 	{
 		m_null_texture->Destroy(false);
@@ -8337,7 +8377,12 @@ VkShaderModule GSDeviceVK::GetTFXVertexShader(GSHWDrawConfig::VSSelector sel)
 	AddMacro(ss, "VS_POINT_SIZE", sel.point_size);
 	AddMacro(ss, "VS_EXPAND", static_cast<int>(sel.expand));
 	AddMacro(ss, "VS_SPRITE_EDGE_CLAMP", sel.sprite_edge_clamp);
-	ss << m_tfx_source;
+#ifdef __ANDROID__
+	if (m_flare_vertex_atlas)
+		ss << m_flare_vertex_source;
+	else
+#endif
+		ss << m_tfx_source;
 	std::string source = ss.str();
 	source_timer.reset();
 
@@ -9210,6 +9255,10 @@ VkDescriptorSet GSDeviceVK::CreateTFXUBODescriptorSet()
 		dsub.AddBufferDescriptorWrite(set, 3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
 			m_expand_index_stream_buffer.GetBuffer(), 0, INDEX_BUFFER_SIZE);
 	}
+#ifdef __ANDROID__
+	if (m_flare_vertex_atlas)
+		dsub.AddImageDescriptorWrite(set, 4, m_flare_vertex_atlas->GetView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+#endif
 	dsub.Update(dev);
 	Vulkan::SetObjectName(dev, set, "Persistent TFX UBO set");
 	return set;
