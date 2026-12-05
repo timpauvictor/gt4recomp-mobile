@@ -15,6 +15,7 @@ NS_PER_SECOND = 1_000_000_000
 NS_PER_MS = 1_000_000
 MONOTONIC_LOG = re.compile(r"^\s*(\d+)\.(\d{3})\s+(\d+)\s+\d+ [A-Z] (\S+):\s+(.*)$")
 FIFO_EVENTS = {"gs_fifo", "vk_readback", "vk_spirv_compile"}
+TFX_EVENTS = {"vk_tfx_pipeline", "vk_tfx_precompile_wait", "vk_wait"}
 
 
 @dataclass
@@ -39,14 +40,14 @@ def read_timeline(lines, pid):
         elif tag == "GT4VulkanTiming" and message == "vk_spirv_trace enabled":
             timeline.shader_trace = True
             timeline.wait_trace = True
-        elif tag == "GT4VulkanTiming" and message.partition(" ")[0] in FIFO_EVENTS:
+        elif tag == "GT4VulkanTiming" and message.partition(" ")[0] in FIFO_EVENTS | TFX_EVENTS:
             name, _, payload = message.partition(" ")
             fields = dict(field.split("=", 1) for field in payload.split())
             start, end = int(fields["begin_ns"]), int(fields["end_ns"])
             if 0 < start <= end:
                 timeline.spans.append((name, start, end, fields))
                 timeline.shader_trace |= name == "vk_spirv_compile"
-                timeline.wait_trace = True
+                timeline.wait_trace |= name in FIFO_EVENTS or name == "vk_wait"
         elif tag == "GT4Recomp-game" and message.startswith("gt4_flare_ordered_reply "):
             fields = dict(field.split("=", 1) for field in message.split()[1:])
             if fields.get("result") in ("gpu", "exact"):
@@ -64,10 +65,30 @@ def read_timeline(lines, pid):
     return timeline
 
 
+def explain_opening_gap(first, last, spans):
+    records = []
+    for name, begin, end, fields in spans:
+        overlap_ns = min(last, end) - max(first, begin)
+        if overlap_ns <= 0 or name not in TFX_EVENTS | {"vk_spirv_compile", "vk_readback", "gs_fifo"}:
+            continue
+        record = {
+            "event": name,
+            "wall_ms": round((end - begin) / NS_PER_MS, 3),
+            "overlap_ms": round(overlap_ns / NS_PER_MS, 3),
+            **{key: fields[key] for key in ("selector", "worker", "hybrid", "op", "source_hash") if key in fields},
+        }
+        if name == "vk_tfx_pipeline":
+            record["module_lookup_ms"] = round((int(fields["modules_end_ns"]) - begin) / NS_PER_MS, 3)
+            record["driver_create_ms"] = round((end - int(fields["driver_begin_ns"])) / NS_PER_MS, 3)
+        records.append(record)
+    return sorted(records, key=lambda record: record["overlap_ms"], reverse=True)[:8]
+
+
 def summarize(timestamps, timeline, windows, threshold_ms):
     origin = timeline.origin
     frames = sorted(set(timestamp for timestamp in timestamps if 0 < timestamp < (1 << 63) - 1))
     results = []
+    tfx_traced = any(name == "vk_tfx_pipeline" for name, *_ in timeline.spans)
     for first, last in windows:
         start = origin + round(first * NS_PER_SECOND)
         stop = origin + round(last * NS_PER_SECOND)
@@ -95,6 +116,10 @@ def summarize(timestamps, timeline, windows, threshold_ms):
                 "exact_replies": counts["exact"],
                 "atlas_lookup_misses": counts["atlas_miss"],
             }
+        worst = sorted(
+            ((a, b) for a, b in gaps if b - a > threshold_ms * NS_PER_MS),
+            key=lambda gap: gap[1] - gap[0], reverse=True,
+        )[:3]
         row["worst_gaps"] = [
             {
                 "begin_seconds": round((a - origin) / NS_PER_SECOND, 3),
@@ -104,9 +129,10 @@ def summarize(timestamps, timeline, windows, threshold_ms):
                 "overlapping_shader_hashes": sorted({fields["source_hash"] for name, begin, end, fields in visible_spans
                                                       if name == "vk_spirv_compile" and begin < b and end > a}),
             }
-            for a, b in sorted(gaps, key=lambda gap: gap[1] - gap[0], reverse=True)[:3]
-            if b - a > threshold_ms * NS_PER_MS
+            for a, b in worst
         ]
+        if tfx_traced:
+            row["worst_gap_events"] = [explain_opening_gap(a, b, visible_spans) for a, b in worst]
         results.append(row)
     return results
 

@@ -45,3 +45,17 @@ class BSpecWindowTests(unittest.TestCase):
         opening, steady = summarize([], timeline, [(0, 10), (10, 35)], 20)
         self.assertEqual(opening["ordered_flare"], {"gpu_replies": 1, "exact_replies": 0, "atlas_lookup_misses": 0})
         self.assertEqual(steady["ordered_flare"], {"gpu_replies": 0, "exact_replies": 1, "atlas_lookup_misses": 1})
+
+    def test_attributes_pipeline_phases_by_overlap(self):
+        timeline = read_timeline([
+            " 100.000 77 78 I GT4Recomp-game: race camera hook 2 at vblank 42",
+            " 100.100 77 78 I GT4VulkanTiming: vk_tfx_pipeline selector=abc worker=0 hybrid=0 "
+            "success=1 begin_ns=100020000000 modules_end_ns=100025000000 "
+            "driver_begin_ns=100026000000 end_ns=100100000000",
+        ], 77)
+        row, = summarize([100_000_000_000, 100_110_000_000], timeline, [(0, 1)], 20)
+        event = row["worst_gap_events"][0][0]
+        self.assertEqual(event["selector"], "abc")
+        self.assertEqual(event["overlap_ms"], 80)
+        self.assertEqual(event["module_lookup_ms"], 5)
+        self.assertEqual(event["driver_create_ms"], 74)

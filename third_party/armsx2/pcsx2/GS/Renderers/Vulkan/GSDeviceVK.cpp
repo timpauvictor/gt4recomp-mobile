@@ -8745,6 +8745,17 @@ VkPipeline GSDeviceVK::CreateTFXPipeline(const PipelineSelector& p, bool hybrid_
 	if (trace_hitch)
 	{
 		const auto end = Common::Timer::GetCurrentValue();
+#ifdef __ANDROID__
+		__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
+			"vk_tfx_pipeline selector=%02x/%016" PRIx64 "/%016" PRIx64 "/%08x/%08x/%02x/%02x"
+			" worker=%d hybrid=%d success=%d begin_ns=%" PRIu64 " modules_end_ns=%" PRIu64
+			" driver_begin_ns=%" PRIu64 " end_ns=%" PRIu64,
+			static_cast<u32>(p.vs.key), static_cast<uint64_t>(p.ps.key_hi), static_cast<uint64_t>(p.ps.key_lo),
+			p.key, p.bs.key, static_cast<u32>(p.dss.key), static_cast<u32>(p.cms.key),
+			GSShaderCompileIndicator::t_background, hybrid_alpha, pipeline != VK_NULL_HANDLE,
+			static_cast<uint64_t>(lookup_start), static_cast<uint64_t>(lookup_end),
+			static_cast<uint64_t>(create_start), static_cast<uint64_t>(end));
+#endif
 		const double total_ms = Common::Timer::ConvertValueToMilliseconds(end - lookup_start);
 		if (total_ms >= 20.0)
 		{
@@ -9133,6 +9144,16 @@ std::optional<VkPipeline> GSDeviceVK::TakePrecompiledTFXPipeline(const PipelineS
 			return m_precompile_jobs.at(p).state == TFXPrecompileJob::State::Done;
 		});
 		const u64 waited_ns = static_cast<u64>(wait_timer.GetTimeNanoseconds());
+#ifdef __ANDROID__
+		const char* trace = std::getenv("GT4_VULKAN_TFX_HITCH_TRACE");
+		if (trace && trace[0] == '1' && trace[1] == '\0')
+		{
+			const auto begin = static_cast<uint64_t>(wait_timer.GetStartValue());
+			__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
+				"vk_tfx_precompile_wait begin_ns=%" PRIu64 " end_ns=%" PRIu64,
+				begin, begin + static_cast<uint64_t>(waited_ns));
+		}
+#endif
 		GSShaderCompileIndicator::OnCompileDone(waited_ns, wait_timer.GetStartValue());
 		GSCompileStats::Add(GSCompileStats::PrecompileWaits, 1);
 		GSCompileStats::Add(GSCompileStats::PrecompileWaitNs, waited_ns);

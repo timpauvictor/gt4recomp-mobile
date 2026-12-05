@@ -8,6 +8,14 @@ cutoff, and a same-input replay beyond generation 16,384 matched
 APK, profile and shader were verified after the in-place update.
 [Full-session results](journal/2026-12-05-retroid-performance-scratchpad.md#full-session-atlas-reuse)
 
+The Motegi opening study traced the worst 100–117 ms gaps to
+windows with 55–65 ms of synchronous Vulkan pipeline creation
+and a 512-qword FIFO read. Prewarming 36 shared selectors during
+loading reduced the worst gap from 99.97 ms to 66.64 ms in two
+treatments. The late-gap count did not improve. The private
+prototype was removed after testing and the play build restored.
+[Opening timing and prewarm trial](journal/2026-12-05-retroid-performance-scratchpad.md#motegi-opening-hitch-attribution-and-prewarm-trial)
+
 ## Retroid 2x experiment results (2026-12-04)
 
 At 2x, the GPU-only flare shader matched the CPU opacity reference

@@ -105,3 +105,44 @@ existing 2× malisx2 settings and hybrid fallback were verified
 over ADB along with the APK, shader and installed profile. The
 APK SHA-256 is
 `b08604bd8ffc52ecfef0e1b9a4efdff6756b340d02f1db2430dba9d983bbfa2e`.
+
+## Motegi opening hitch attribution and prewarm trial
+
+Two 2× Motegi West starts with full-session flares, hybrid fallback,
+and cloned caches logged five SPIR-V misses in the first 12 seconds.
+None overlapped the worst gap. The 99.970 ms and 116.626 ms gaps
+overlapped respectively 36 and 39 synchronous non-hybrid TFX
+pipeline creates, with 54.80 and 64.75 ms inside Vulkan graphics
+pipeline creation. A 512-qword FIFO read also overlapped each gap
+and took 13.920 and 14.987 ms end to end. Its Vulkan download was
+6.848 and 7.918 ms. These spans are timing evidence and may overlap.
+
+The private same-APK experiment prebuilt the 36 selectors common
+to the two traces. The harness requested them after confirming race
+options, while the track was loading. Each treatment built all 36
+and took 59.008 or 60.399 ms. The test measured loading from confirming
+the options to the first verified grid view.
+
+| Arm | Worst opening gap | Gaps over 20 ms | SPIR-V misses | Options to grid |
+| --- | ---: | ---: | ---: | ---: |
+| Control | 99.973 ms | 13 | 5 | 6.111 s |
+| Prewarm A | 66.642 ms | 15 | 5 | 5.397 s |
+| Prewarm B | 66.647 ms | 14 | 5 | 6.122 s |
+
+The worst gap fell by two refresh intervals in both treatments.
+Total late gaps did not improve. The load measurements varied
+between runs and cannot resolve the cost of a roughly 60 ms task.
+The 512-qword FIFO read still overlapped the worst gap after prewarm.
+The separate 256/768-qword cluster also still overlapped a gap near
+67 ms. Android thermal status was zero before and after each arm.
+The harness restored and verified the user's play APK and profile.
+
+The trace build SHA-256 was
+`1a612343da8ca43b93d8ae0f2f493b003bae3da5568696cab4170014f41e438b`.
+The private treatment APK SHA-256 was
+`20850d3c08db62c158dd2051ad7018ed8c478039973c4e3f7fa7d777cf7f4145`.
+Evidence, the selector list and runner are under ignored
+`private/retroid-evidence/bspec-research/motegi-opening-{pipeline,prewarm}/`.
+The checked-in change adds opt-in timing and analysis. The private
+prototype has no automatic track selection or cross-track parity
+coverage and is separate from the installed play build.
