@@ -253,6 +253,8 @@ void read_fifo(std::uint8_t *data, std::uint32_t qwords) {
       const bool answered = lib.read_fifo_tagged(data, qwords, tag.generation) != 0;
       gt4::mtvu::observe_flare_reply(data, answered && !ordered_trial ? tag.generation : 0);
     } else {
+      // A later untagged write to the same table replaces the previous GPU generation.
+      gt4::mtvu::invalidate_flare_reply(data, qwords);
       lib.read_fifo(data, qwords);
     }
     return;

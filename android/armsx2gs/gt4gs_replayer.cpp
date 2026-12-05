@@ -31,10 +31,12 @@
 #include "Vif_Dma.h"
 
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <unistd.h>
 
@@ -347,6 +349,48 @@ void PollParityDumpRequest() {
   });
 }
 
+struct FrameHashRange {
+  u64 first = 0;
+  u64 last = 0;
+};
+
+FrameHashRange LiveHashRange() {
+  const char *setting = std::getenv("GT4_GS_LIVE_HASH_RANGE");
+  if (!setting || !*setting) return {};
+  const std::string_view text(setting);
+  const auto delimiter = text.find(':');
+  FrameHashRange range;
+  if (delimiter != text.npos) {
+    const char *separator = text.data() + delimiter;
+    const char *end = text.data() + text.size();
+    const auto first = std::from_chars(text.data(), separator, range.first);
+    const auto last = std::from_chars(separator + 1, end, range.last);
+    if (first.ec == std::errc{} && first.ptr == separator && last.ec == std::errc{} && last.ptr == end &&
+        range.first > 0 && range.last >= range.first && range.last - range.first < 240) {
+      return range;
+    }
+  }
+  Console.Warning("(gt4gs) GT4_GS_LIVE_HASH_RANGE expects first:last with at most 240 frames");
+  return {};
+}
+
+void HashLiveFrame(u64 frame) {
+  static const FrameHashRange range = LiveHashRange();
+  if (frame < range.first || frame > range.last) return;
+
+  u32 width = 0, height = 0;
+  std::vector<u32> pixels;
+  if (!MTGS::SaveMemorySnapshot(0, 0, false, true, &width, &height, &pixels) || width == 0 || height == 0 ||
+      pixels.size() != static_cast<size_t>(width) * height) {
+    __android_log_print(ANDROID_LOG_ERROR, "GT4VulkanTiming", "gs_live_frame frame=%" PRIu64 " snapshot_failed",
+                        static_cast<uint64_t>(frame));
+    return;
+  }
+  const std::string hash = SHA256Digest::HashHex(pixels.data(), pixels.size() * sizeof(pixels[0]));
+  __android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming", "gs_live_frame frame=%" PRIu64 " size=%ux%u sha256=%s",
+                      static_cast<uint64_t>(frame), width, height, hash.c_str());
+}
+
 bool DoVsync(const Record &record) {
   proto::VsyncPayload vsync;
   if (record.payload_bytes < sizeof(vsync)) return false;
@@ -363,6 +407,7 @@ bool DoVsync(const Record &record) {
     QueueSource *source = s_source;
     MTGS::RunOnGSThread([source]() { source->CompleteVsync(); });
   }
+  HashLiveFrame(s_frame);
   PollParityDumpRequest();
   VMManager::Internal::VSyncOnCPUThread();
   Host::PumpMessagesOnCPUThread();

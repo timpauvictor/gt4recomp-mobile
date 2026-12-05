@@ -2,6 +2,7 @@
 """Compare presentation and Vulkan timing in fixed B-Spec race windows."""
 
 import argparse
+from collections import Counter
 from dataclasses import dataclass, field
 import json
 import math
@@ -23,6 +24,7 @@ class Timeline:
     wait_trace: bool = False
     spans: list = field(default_factory=list)
     submits: list = field(default_factory=list)
+    flare_events: list = field(default_factory=list)
 
 
 def read_timeline(lines, pid):
@@ -45,6 +47,14 @@ def read_timeline(lines, pid):
                 timeline.spans.append((name, start, end, fields))
                 timeline.shader_trace |= name == "vk_spirv_compile"
                 timeline.wait_trace = True
+        elif tag == "GT4Recomp-game" and message.startswith("gt4_flare_ordered_reply "):
+            fields = dict(field.split("=", 1) for field in message.split()[1:])
+            if fields.get("result") in ("gpu", "exact"):
+                timestamp = int(seconds) * NS_PER_SECOND + int(millis) * NS_PER_MS
+                timeline.flare_events.append((timestamp, fields["result"]))
+        elif tag == "GT4VulkanTiming" and message.startswith("gs_flare_snapshot_lookup ") and message.endswith("found=0"):
+            timestamp = int(seconds) * NS_PER_SECOND + int(millis) * NS_PER_MS
+            timeline.flare_events.append((timestamp, "atlas_miss"))
         elif tag == "GT4VulkanGPUFrame" and message.startswith("gpu_submit "):
             fields = dict(field.split("=", 1) for field in message.split()[1:])
             if fields.get("ends_frame") == "1":
@@ -78,6 +88,13 @@ def summarize(timestamps, timeline, windows, threshold_ms):
         row["vulkan_readback_ms"] = round(readback_ns / NS_PER_MS, 3) if timeline.wait_trace else None
         gpu_ms = [duration for timestamp, duration in timeline.submits if start <= timestamp < stop]
         row["gpu_final_submit_ms"] = round(median(gpu_ms), 3) if gpu_ms else None
+        if timeline.flare_events:
+            counts = Counter(event for timestamp, event in timeline.flare_events if start <= timestamp < stop)
+            row["ordered_flare"] = {
+                "gpu_replies": counts["gpu"],
+                "exact_replies": counts["exact"],
+                "atlas_lookup_misses": counts["atlas_miss"],
+            }
         row["worst_gaps"] = [
             {
                 "begin_seconds": round((a - origin) / NS_PER_SECOND, 3),

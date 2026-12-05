@@ -44,7 +44,10 @@ control joined 38 late sun reads to a distinct EE consumer,
 36 visible 85-qword packets and two empty packets. The tracked
 default-off trial then verified 120 GPU-owned Motegi replies
 with 2,736 resolved lookups and 41 exact Infineon sun reads.
-Broader qualification and final validation remain open.
+The tracked 2x Motegi pacing bracket measured 14 and 11 late
+gaps on accurate FIFO and two and one on the ordered path. The
+worst steady gap stayed near 33.3 ms. Broader qualification and
+tracked visual and simulation checks remain open.
 
 Two warm Motegi pairs favored the no-wait flare probe, which also
 hides the effect. Most game-side inputs for the faithful trial

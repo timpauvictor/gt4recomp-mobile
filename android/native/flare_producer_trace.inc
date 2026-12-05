@@ -36,6 +36,16 @@ bool enabled() {
     return active;
 }
 
+std::uint32_t read_limit() {
+    static const std::uint32_t limit = [] {
+        const char *value = std::getenv("GT4_FLARE_ORDERED_LIGHT_TRIAL");
+        const char *extended = std::getenv("GT4_FLARE_EXTENDED_MEASUREMENT");
+        return value && std::strcmp(value, "1") == 0 && extended && std::strcmp(extended, "1") == 0
+            ? 4096u : kTraceGenerations;
+    }();
+    return limit;
+}
+
 [[maybe_unused]] void producer_route(std::uint32_t caller, std::uint32_t object, std::uint32_t address,
                                      std::uint32_t n2568, std::uint32_t f2600, std::uint32_t f2604,
                                      std::uint32_t f2608, std::uint32_t n2612, std::uint32_t n6216) {
@@ -75,7 +85,7 @@ bool enabled() {
     if (!enabled() || !address)
         return;
     trace.pending = address;
-    if (trace.generation < kTraceGenerations) {
+    if (trace.generation < read_limit()) {
         const bool trial = caller == 0x003b88ac && route.object == object && route.address == address;
         gs_stream::note_flare_table(address, {trace.generation + 1, trial});
     } else {

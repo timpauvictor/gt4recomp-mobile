@@ -33,3 +33,15 @@ class BSpecWindowTests(unittest.TestCase):
         self.assertIsNone(row["max_gap_ms"])
         self.assertIsNone(row["shader_misses"])
         self.assertIsNone(row["vulkan_readback_ms"])
+
+    def test_reports_ordered_replies_and_atlas_misses_by_window(self):
+        timeline = read_timeline([
+            " 123.250 100 101 I GT4Recomp-game: race camera hook 2 at vblank 7",
+            " 129.300 100 101 I GT4Recomp-game: gt4_flare_ordered_reply generation=1 result=gpu",
+            " 134.300 100 101 I GT4Recomp-game: gt4_flare_ordered_reply generation=2 result=exact",
+            " 138.300 100 103 I GT4VulkanTiming: gs_flare_snapshot_lookup generation=1 pixel=4 found=0",
+            " 139.300  99 103 I GT4VulkanTiming: gs_flare_snapshot_lookup generation=1 pixel=4 found=0",
+        ], 100)
+        opening, steady = summarize([], timeline, [(0, 10), (10, 35)], 20)
+        self.assertEqual(opening["ordered_flare"], {"gpu_replies": 1, "exact_replies": 0, "atlas_lookup_misses": 0})
+        self.assertEqual(steady["ordered_flare"], {"gpu_replies": 0, "exact_replies": 1, "atlas_lookup_misses": 1})

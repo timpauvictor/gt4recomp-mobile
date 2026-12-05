@@ -36,13 +36,40 @@ def read_race_state(path, start, stop):
     return rows
 
 
+GS_FRAME_HASH = re.compile(r"\bgs_live_frame frame=(\d+) size=(\d+x\d+) sha256=([0-9a-f]{64})$")
+
+
+def read_gs_frames(path, first, last):
+    frames = {}
+    with path.open() as log:
+        for line in log:
+            match = GS_FRAME_HASH.search(line.rstrip())
+            if not match:
+                continue
+            ordinal = int(match[1])
+            if first <= ordinal <= last:
+                if ordinal in frames:
+                    raise ValueError(f"{path}: duplicate GS frame {ordinal}")
+                frames[ordinal] = (match[2], match[3])
+    missing = set(range(first, last + 1)) - frames.keys()
+    if missing:
+        raise ValueError(f"{path}: missing GS frame {min(missing)}")
+    return frames
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference", type=Path)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--start", type=int, required=True, help="First race VBlank to include")
     parser.add_argument("--stop", type=int, required=True, help="Last race VBlank to include")
+    parser.add_argument("--gs-frame-logs", type=Path, nargs=2, metavar=("REFERENCE", "CANDIDATE"))
+    parser.add_argument("--gs-frame-range", type=int, nargs=2, metavar=("FIRST", "LAST"))
     args = parser.parse_args()
+    if bool(args.gs_frame_logs) != bool(args.gs_frame_range):
+        parser.error("--gs-frame-logs and --gs-frame-range must be used together")
+    if args.gs_frame_range and not 0 < args.gs_frame_range[0] <= args.gs_frame_range[1] < args.gs_frame_range[0] + 240:
+        parser.error("expected an inclusive range of 1 to 240 positive GS frame ordinals")
     if not 0 < args.start < args.stop:
         parser.error("expected 0 < start < stop")
     try:
@@ -55,6 +82,14 @@ def main():
             if original != candidate[vblank]:
                 kind = "clock" if original[0] != candidate[vblank][0] else "simulation digest"
                 raise ValueError(f"First {kind} mismatch at VBlank {vblank}")
+        if args.gs_frame_logs:
+            first, last = args.gs_frame_range
+            original_frames = read_gs_frames(args.gs_frame_logs[0], first, last)
+            candidate_frames = read_gs_frames(args.gs_frame_logs[1], first, last)
+            for ordinal in sorted(original_frames):
+                if original_frames[ordinal] != candidate_frames[ordinal]:
+                    raise ValueError(f"First composed GS frame mismatch at VSync {ordinal}")
+            print(f"All {last - first + 1} composed GS frames match across VSyncs {first}–{last}")
     except (OSError, ValueError, TypeError) as error:
         parser.exit(1, f"{error}\n")
     print(f"All {len(reference)} race clocks and simulation digests match across VBlanks {args.start}–{args.stop}")

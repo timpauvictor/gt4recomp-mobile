@@ -719,6 +719,17 @@ void observe_flare_reply(const std::uint8_t *data, std::uint32_t generation) {
   if (r.flare_table_address) std::memcpy(r.flare_table.data(), data, r.flare_table.size());
 }
 
+void invalidate_flare_reply(const std::uint8_t *data, std::uint32_t qwords) {
+  Runtime &r = rt();
+  if (!r.flare_table_address || qwords == 0) return;
+  const auto start = reinterpret_cast<std::uintptr_t>(data);
+  const auto table = reinterpret_cast<std::uintptr_t>(r.flare_table_address);
+  if (start < table ? table - start < std::uint64_t{qwords} * 16 : start - table < r.flare_table.size()) {
+    r.flare_table_address = nullptr;
+    r.flare_generation = 0;
+  }
+}
+
 void observe_flare_vu_entry(std::uint32_t pc) {
   if (!t_on_worker) return;
   Runtime &r = rt();
