@@ -39,7 +39,9 @@ game library links the matching tagged GIF forwarding path.
 Live VIF/VU tagging reached the renderer for 3,396 PATH1
 packets in an accurate 2x Motegi run. A subsequent capture
 joined all 120 accurate replies to pre-FIFO state, EE consumer
-calls, emitted DMA refs and tagged PATH1 output. Ordered GPU
+calls, emitted DMA refs and tagged PATH1 output. A 2x Infineon
+control joined 38 late sun reads to a distinct EE consumer,
+36 visible 85-qword packets and two empty packets. Ordered GPU
 substitution and broader consumer qualification remain open.
 
 Two warm Motegi pairs favored the no-wait flare probe, which also

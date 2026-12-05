@@ -9,8 +9,14 @@ from pathlib import Path
 from analyze_bspec_windows import MONOTONIC_LOG
 
 
+def physical(address):
+    return int(address, 16) & 0x1fffffff
+
+
 def summarize(log, pid):
     producers = {}
+    table_addresses = {}
+    consumer_destinations = defaultdict(set)
     routes = defaultdict(Counter)
     references = defaultdict(set)
     packets = defaultdict(Counter)
@@ -31,11 +37,14 @@ def summarize(log, pid):
             pending = fields
         elif event == "gt4_flare_table":
             generation = int(fields["gen"])
-            if pending and ((int(pending["dst"], 16) ^ int(fields["base"], 16)) & 0x1fffffff) == 0:
+            table_addresses[generation] = physical(fields["base"])
+            if pending and physical(pending["dst"]) == table_addresses[generation]:
                 producers[generation] = pending
             pending = None
         elif event == "gt4_flare_consumer_family":
-            routes[int(fields["gen"])][fields["caller"]] += 1
+            generation = int(fields["gen"])
+            routes[generation][fields["caller"]] += 1
+            consumer_destinations[generation].add(physical(fields["dst"]))
         elif event == "gt4_flare_emitted_ref":
             references[int(fields["gen"])].add(int(fields["offset"]) // 16)
         elif event == "gs_flare_read":
@@ -52,6 +61,10 @@ def summarize(log, pid):
         "pre_fifo_state_counts": [{"state": state, "count": count} for state, count in states.most_common()],
         "without_pre_fifo_observation": sorted(replies - producers.keys()),
         "without_consumer_entry": sorted(replies - routes.keys()),
+        "with_consumer_address_mismatch": sorted(
+            generation for generation in replies & consumer_destinations.keys()
+            if consumer_destinations[generation] != {table_addresses.get(generation)}
+        ),
         "without_emitted_table_ref": sorted(replies - references.keys()),
         "without_tagged_path1": sorted(replies - packets.keys()),
         "generations": [{
