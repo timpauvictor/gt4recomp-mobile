@@ -19,11 +19,17 @@
 
 namespace gt4::mtvu {
 
+struct FlareProvenance {
+  std::uint32_t generation;
+  std::uint16_t pixel;
+};
+
 // The GS front end. Only the EE thread calls these, and only in journal order.
 class GsSink {
  public:
   virtual ~GsSink() = default;
   virtual void gif_transfer(std::uint8_t path, const std::uint8_t *data, std::size_t bytes) = 0;
+  virtual void flare_gif_transfer(const std::uint8_t *data, std::size_t bytes, FlareProvenance provenance);
   virtual void gif_reset() = 0;
   virtual void vertex_reset() = 0;
   virtual void vblank_flush() = 0;
@@ -52,6 +58,7 @@ class WorkerEnd {
   void receive(RecordHeader &header, std::vector<std::uint8_t> &payload);
 
   void emit_gif(std::uint8_t path, std::uint64_t job, const std::uint8_t *data, std::size_t bytes);
+  void emit_flare_gif(std::uint64_t job, const std::uint8_t *data, std::size_t bytes, FlareProvenance provenance);
   void emit_job_done(std::uint64_t job);
 
   // IN-522: the worker is about to wait for something other than input. Who reads the output may sleep behind quiet publishes,
@@ -70,6 +77,10 @@ class WorkerEnd {
   bool quiet_pending_ = false;
   std::vector<std::uint8_t> chunk_;  // receive(): kept between records, so a record does not allocate its buffer
 
+  std::vector<std::uint8_t> flare_record_;
+
+  void emit_gif_record(RecordKind kind, std::uint8_t path, std::uint64_t job,
+                       const std::uint8_t *data, std::size_t bytes);
   void progress(bool wake);  // rings the output bell, loudly (wakes a sleeper) or quietly
 };
 
@@ -130,6 +141,7 @@ class EeJournal {
   };
 
   struct CompletedEntry {
+    bool flare = false;
     bool job_done = false;  // true: JobDone marker; false: GIF bytes
     std::uint8_t path = 0;
     std::uint64_t job = 0;
@@ -149,6 +161,7 @@ class EeJournal {
   std::deque<JournalEntry> journal_;
   std::deque<CompletedEntry> completed_;
   std::vector<std::uint8_t> partial_gif_;  // reassembly of a multi-chunk worker GIF record
+  bool partial_flare_ = false;
   std::uint8_t partial_path_ = 0;
   std::uint64_t partial_job_ = 0;
   std::uint64_t jobs_posted_ = 0;

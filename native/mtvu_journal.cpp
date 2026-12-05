@@ -3,10 +3,40 @@
 
 #include <algorithm>
 #include <cstdio>
-#include <cstdio>
+#include <cstring>
 #include <stdexcept>
 
 namespace gt4::mtvu {
+namespace {
+
+// A qword prefix keeps the GIF payload aligned for the renderer.
+constexpr std::size_t kFlarePrefixBytes = 16;
+
+bool is_flare_gif(std::uint16_t kind) {
+  return kind == static_cast<std::uint16_t>(RecordKind::FlareGif);
+}
+
+bool is_worker_gif(std::uint16_t kind) {
+  return kind == static_cast<std::uint16_t>(RecordKind::Gif) || is_flare_gif(kind);
+}
+
+void forward_worker_gif(GsSink &sink, bool flare, std::uint8_t path, const std::uint8_t *data, std::size_t bytes) {
+  if (!flare) {
+    sink.gif_transfer(path, data, bytes);
+    return;
+  }
+  if (path != 1 || bytes <= kFlarePrefixBytes) throw std::logic_error("invalid MTVU flare GIF record");
+  FlareProvenance provenance{};
+  std::memcpy(&provenance.generation, data, sizeof(provenance.generation));
+  std::memcpy(&provenance.pixel, data + sizeof(provenance.generation), sizeof(provenance.pixel));
+  sink.flare_gif_transfer(data + kFlarePrefixBytes, bytes - kFlarePrefixBytes, provenance);
+}
+
+}  // namespace
+
+void GsSink::flare_gif_transfer(const std::uint8_t *, std::size_t, FlareProvenance) {
+  throw std::logic_error("GS sink does not support MTVU flare GIF records");
+}
 
 WorkerEnd::WorkerEnd(SpscByteRing &input, SpscByteRing &output, Doorbell &input_bell, Doorbell &output_bell,
                      std::size_t wake_output_bytes)
@@ -61,11 +91,28 @@ void WorkerEnd::receive(RecordHeader &header, std::vector<std::uint8_t> &payload
 }
 
 void WorkerEnd::emit_gif(std::uint8_t path, std::uint64_t job, const std::uint8_t *data, std::size_t bytes) {
+  emit_gif_record(RecordKind::Gif, path, job, data, bytes);
+}
+
+void WorkerEnd::emit_flare_gif(std::uint64_t job, const std::uint8_t *data, std::size_t bytes,
+                              FlareProvenance provenance) {
+  if (provenance.generation == 0 || provenance.pixel >= 512 || bytes == 0 || bytes % 16 != 0) {
+    throw std::logic_error("invalid MTVU flare GIF provenance or payload");
+  }
+  flare_record_.resize(kFlarePrefixBytes + bytes);
+  std::memcpy(flare_record_.data(), &provenance.generation, sizeof(provenance.generation));
+  std::memcpy(flare_record_.data() + sizeof(provenance.generation), &provenance.pixel, sizeof(provenance.pixel));
+  std::memcpy(flare_record_.data() + kFlarePrefixBytes, data, bytes);
+  emit_gif_record(RecordKind::FlareGif, 1, job, flare_record_.data(), flare_record_.size());
+}
+
+void WorkerEnd::emit_gif_record(RecordKind kind, std::uint8_t path, std::uint64_t job,
+                                const std::uint8_t *data, std::size_t bytes) {
   std::size_t offset = 0;
   do {
     const std::size_t chunk = std::min(bytes - offset, output_.max_payload());
     RecordHeader header;
-    header.kind = static_cast<std::uint16_t>(RecordKind::Gif);
+    header.kind = static_cast<std::uint16_t>(kind);
     header.path = path;
     header.job = job;
     header.bytes = static_cast<std::uint32_t>(chunk);
@@ -238,11 +285,12 @@ void EeJournal::pump_output() {
   RecordHeader header;
   std::vector<std::uint8_t> chunk;
   while (output_.try_pop(header, chunk)) {
-    if (header.kind == static_cast<std::uint16_t>(RecordKind::Gif)) {
+    if (is_worker_gif(header.kind)) {
       if (partial_gif_.empty() && (header.flags & kFlagMore) == 0) {
         // TASK-041: a whole record in one chunk (the usual case) moves into the queue without a second copy.
         CompletedEntry entry;
         entry.job_done = false;
+        entry.flare = is_flare_gif(header.kind);
         entry.path = header.path;
         entry.job = header.job;
         entry.bytes = std::move(chunk);
@@ -251,11 +299,13 @@ void EeJournal::pump_output() {
         continue;
       }
       partial_gif_.insert(partial_gif_.end(), chunk.begin(), chunk.end());
+      partial_flare_ = is_flare_gif(header.kind);
       partial_path_ = header.path;
       partial_job_ = header.job;
       if ((header.flags & kFlagMore) == 0) {
         CompletedEntry entry;
         entry.job_done = false;
+        entry.flare = partial_flare_;
         entry.path = partial_path_;
         entry.job = partial_job_;
         entry.bytes = std::move(partial_gif_);
@@ -316,9 +366,9 @@ bool EeJournal::consume_job(std::uint64_t job) {
         completed_.pop_front();
         return true;
       }
-      sink_.gif_transfer(front.path, front.bytes.data(), front.bytes.size());
+      forward_worker_gif(sink_, front.flare, front.path, front.bytes.data(), front.bytes.size());
       ++outputs_executed_;
-      executed_bytes_ += front.bytes.size();
+      executed_bytes_ += front.bytes.size() - (front.flare ? kFlarePrefixBytes : 0);
       completed_.pop_front();
       continue;
     }
@@ -332,11 +382,12 @@ bool EeJournal::consume_job(std::uint64_t job) {
       output_.release();
       throw std::logic_error("mtvu output arrived out of job order");
     }
-    if (header.kind == static_cast<std::uint16_t>(RecordKind::Gif) && (header.flags & kFlagMore) == 0 &&
+    if (is_worker_gif(header.kind) && (header.flags & kFlagMore) == 0 &&
         partial_gif_.empty()) {
-      sink_.gif_transfer(header.path, payload, header.bytes);
+      const bool flare = is_flare_gif(header.kind);
+      forward_worker_gif(sink_, flare, header.path, payload, header.bytes);
       ++outputs_executed_;
-      executed_bytes_ += header.bytes;
+      executed_bytes_ += header.bytes - (flare ? kFlarePrefixBytes : 0);
       output_.release();
       continue;
     }
@@ -347,8 +398,9 @@ bool EeJournal::consume_job(std::uint64_t job) {
     const std::uint8_t path = header.path;
     const std::uint16_t kind = header.kind;
     output_.release();
-    if (kind == static_cast<std::uint16_t>(RecordKind::Gif)) {
+    if (is_worker_gif(kind)) {
       if (partial_gif_.empty()) {
+        partial_flare_ = is_flare_gif(kind);
         partial_path_ = path;
         partial_job_ = job;
       }
@@ -356,6 +408,7 @@ bool EeJournal::consume_job(std::uint64_t job) {
       if (!more) {
         CompletedEntry entry;
         entry.job_done = false;
+        entry.flare = partial_flare_;
         entry.path = partial_path_;
         entry.job = partial_job_;
         entry.bytes = std::move(partial_gif_);

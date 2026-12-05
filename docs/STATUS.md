@@ -33,8 +33,9 @@ in the substituted visibility buffer.
 The Android EE producer trace is now generated from pinned
 inputs through a default-off CMake option. The Release APK
 reproduced 120 tagged accurate replies and 1,360 consumer
-coordinates at 2x on the Retroid. VIF/VU provenance and ordered
-GPU substitution still need tracked integration.
+coordinates at 2x on the Retroid. Host fixtures verified typed
+PATH1 flare provenance through the MTVU journal. Live VIF/VU
+tagging and ordered GPU substitution still need integration.
 
 Two warm Motegi pairs favored the no-wait flare probe, which also
 hides the effect. Most game-side inputs for the faithful trial

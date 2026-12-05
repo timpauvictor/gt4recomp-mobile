@@ -43,6 +43,12 @@ class RecordingSink final : public GsSink {
     event.bytes.assign(data, data + bytes);
     events.push_back(std::move(event));
   }
+  void flare_gif_transfer(const std::uint8_t *data, std::size_t bytes, FlareProvenance provenance) override {
+    gif_transfer(1, data, bytes);
+    flare_provenance.push_back(provenance);
+  }
+  std::vector<FlareProvenance> flare_provenance;
+
   void gif_reset() override { events.push_back(Event{1, 0, {}}); }
   void vertex_reset() override { events.push_back(Event{2, 0, {}}); }
   void vblank_flush() override { events.push_back(Event{3, 0, {}}); }
@@ -512,6 +518,41 @@ void check_shutdown_after_jobs() {
   require(input.empty() && output.empty(), "rings empty after shutdown");
 }
 
+void check_flare_provenance(std::size_t output_bytes) {
+  Doorbell input_bell, output_bell;
+  SpscByteRing input(256, input_bell);
+  SpscByteRing output(output_bytes, output_bell);
+  RecordingSink sink;
+  EeJournal journal(input, output, input_bell, output_bell, sink);
+  WorkerEnd worker(input, output, input_bell, output_bell);
+  std::vector<std::uint8_t> untagged(16, 0x1f);
+  std::vector<std::uint8_t> flare(160, 0xf1);
+  constexpr FlareProvenance provenance{0x0234abcd, 511};
+
+  journal.post_job(RecordKind::VifPacket, 1, untagged.data(), untagged.size());
+  journal.append_gif_reset();
+  std::thread produce([&] {
+    RecordHeader header;
+    std::vector<std::uint8_t> received;
+    worker.receive(header, received);
+    worker.emit_gif(1, header.job, untagged.data(), untagged.size());
+    worker.emit_flare_gif(header.job, flare.data(), flare.size(), provenance);
+    worker.emit_gif(1, header.job, untagged.data(), untagged.size());
+    worker.emit_job_done(header.job);
+  });
+  journal.drain(true);
+  produce.join();
+
+  require(sink.events == std::vector<Event>{{0, 1, untagged}, {0, 1, flare}, {0, 1, untagged}, {1, 0, {}}},
+          "flare GIF payload and surrounding operations retain their order");
+  require(sink.flare_provenance.size() == 1, "only the flare GIF has provenance");
+  require(sink.flare_provenance[0].generation == provenance.generation &&
+              sink.flare_provenance[0].pixel == provenance.pixel,
+          "flare GIF preserves its generation and pixel");
+  require(journal.executed_bytes() == flare.size() + 2 * untagged.size(),
+          "flare metadata is excluded from GIF byte accounting");
+}
+
 void check_worker_protocol_error_is_reported() {
   // A worker that sends an unexpected record kind must be caught on the EE side, not silently accepted.
   Doorbell input_bell, output_bell;
@@ -560,6 +601,8 @@ int main() {
     check_shutdown_after_jobs();
     if (trace) std::fprintf(stderr, "protocol error\n");
     check_worker_protocol_error_is_reported();
+    check_flare_provenance(128);   // Reassembled from multiple ring chunks.
+    check_flare_provenance(4096);  // Forwarded directly from one ring record.
   } catch (const std::exception &error) {
     std::fprintf(stderr, "native_mtvu_journal failed: %s\n", error.what());
     return 1;
