@@ -158,6 +158,17 @@ void QueueSource::PushVsync(bool odd_field) {
 }
 
 bool QueueSource::PushReadFifo(std::uint8_t *data, std::uint32_t qwords, std::uint32_t flare_generation) {
+  return ReadFifo(data, qwords, flare_generation, 0) == GT4GS_FLARE_READ_EXACT;
+}
+
+Gt4gsFlareReadResult QueueSource::PushFlareRead(std::uint8_t *data, std::uint32_t generation) {
+  if (!data || generation == 0) return GT4GS_FLARE_READ_FAILED;
+  return ReadFifo(data, 128, generation, kRecordFlagFlareQualified);
+}
+
+Gt4gsFlareReadResult QueueSource::ReadFifo(std::uint8_t *data, std::uint32_t qwords, std::uint32_t generation,
+                                       std::uint16_t flags) {
+  const bool qualified = (flags & kRecordFlagFlareQualified) != 0;
   const std::uint64_t bytes = static_cast<std::uint64_t>(qwords) * 16u;
   std::uint64_t request = 0;
   {
@@ -166,11 +177,11 @@ bool QueueSource::PushReadFifo(std::uint8_t *data, std::uint32_t qwords, std::ui
   }
   ReadFifoPayload read{};
   read.qwords = qwords;
-  read.reserved = flare_generation;
+  read.reserved = generation;
   read.request_id = request;
-  if (!Push(static_cast<std::uint16_t>(RecordType::read_fifo), 0, &read, sizeof(read)) || bytes == 0) {
-    if (data != nullptr && bytes != 0) std::memset(data, 0, static_cast<std::size_t>(bytes));
-    return false;
+  if (!Push(static_cast<std::uint16_t>(RecordType::read_fifo), flags, &read, sizeof(read)) || bytes == 0) {
+    if (!qualified && data != nullptr && bytes != 0) std::memset(data, 0, static_cast<std::size_t>(bytes));
+    return GT4GS_FLARE_READ_FAILED;
   }
 
   std::unique_lock lock(mutex_);
@@ -181,17 +192,25 @@ bool QueueSource::PushReadFifo(std::uint8_t *data, std::uint32_t qwords, std::ui
   if (blocked) AddSample(timing_.readback_wait, Clock::now() - wait_start);
   const bool ok = answered && completed_readback_ >= request && readback_status_ != gs_stream::kReadbackFailed;
   if (!ok) {
-    std::fprintf(stderr, "[gt4gs] READ_FIFO %llu qwords unanswered after %u ms; zeros returned\n",
-                 static_cast<unsigned long long>(qwords), kReadbackTimeoutMs);
-    if (data != nullptr) std::memset(data, 0, static_cast<std::size_t>(bytes));
-    return false;
+    std::fprintf(stderr, "[gt4gs] READ_FIFO %llu qwords failed (timeout %u ms)%s\n",
+                 static_cast<unsigned long long>(qwords), kReadbackTimeoutMs,
+                 qualified ? "" : "; zeros returned");
+    if (!qualified && data != nullptr) std::memset(data, 0, static_cast<std::size_t>(bytes));
+    return GT4GS_FLARE_READ_FAILED;
+  }
+  if (qualified) {
+    if (completed_readback_ != request) return GT4GS_FLARE_READ_FAILED;
+    if (readback_status_ == kReadbackGpuOwned && readback_bytes_ == 0)
+      return GT4GS_FLARE_READ_GPU_OWNED;
+    if (readback_status_ != gs_stream::kReadbackOk || readback_bytes_ != bytes)
+      return GT4GS_FLARE_READ_FAILED;
   }
   const std::size_t copied = static_cast<std::size_t>(std::min<std::uint64_t>(bytes, readback_bytes_));
   if (data != nullptr) {
     std::memcpy(data, response_.data(), copied);
     if (copied < bytes) std::memset(data + copied, 0, static_cast<std::size_t>(bytes - copied));
   }
-  return true;
+  return GT4GS_FLARE_READ_EXACT;
 }
 
 std::uint64_t QueueSource::PushReadFifoNoWait(std::uint32_t qwords, std::uint32_t flare_generation) {

@@ -336,7 +336,7 @@ void GSTextureCache::QualifyGpuOnlyFlareSource(bool matches)
 	s_flare_gpu_only = s_flare_source_verified;
 }
 
-void GSTextureCache::EndGpuOnlyFlareRead(const u8* fifo_data)
+bool GSTextureCache::EndGpuOnlyFlareRead(const u8* fifo_data)
 {
 	const char* source = s_flare_gpu_only_copied ? "gpu" : "unavailable";
 	if (!s_flare_gpu_only_copied && s_flare_source_verified && g_texture_cache)
@@ -365,7 +365,9 @@ void GSTextureCache::EndGpuOnlyFlareRead(const u8* fifo_data)
 	__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
 		"gs_flare_gpu_only generation=%u copied=%u source=%s", s_flare_read_generation,
 		static_cast<unsigned>(s_flare_gpu_only_copied), source);
+	const bool gpu_owned = s_flare_gpu_only_copied;
 	BeginFlareRead(0);
+	return gpu_owned;
 }
 
 const GSTexture* GSTextureCache::FindFlareVisibility(u32 generation, u32 pixel)

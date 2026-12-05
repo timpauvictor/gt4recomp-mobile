@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include "gt4gs_api.h"
+
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -24,6 +26,10 @@
 #include "gs_stream/gs_stream_protocol.h"
 
 namespace gt4gs {
+
+// Local queue extensions. They are never sent over the GS IPC transport.
+inline constexpr std::uint16_t kRecordFlagFlareQualified = 1u << 9;
+inline constexpr std::uint32_t kReadbackGpuOwned = 3;
 
 // One record of the producer -> consumer direction, valid until Source::Release().
 struct Record {
@@ -101,6 +107,7 @@ class QueueSource final : public Source {
   void PushPrivileged(std::uint32_t address, std::uint64_t value);
   void PushVsync(bool odd_field);  // waits for frames in flight, as the Windows transport does
   bool PushReadFifo(std::uint8_t *data, std::uint32_t qwords, std::uint32_t flare_generation = 0);  // blocks for the reply; false on timeout
+  Gt4gsFlareReadResult PushFlareRead(std::uint8_t *data, std::uint32_t generation);
   // Posts the read and returns its request id without waiting; 0 when it was not queued (round 8, flare table).
   std::uint64_t PushReadFifoNoWait(std::uint32_t qwords, std::uint32_t flare_generation = 0);
   void PushReset(std::uint32_t kind, std::uint32_t path_mask);
@@ -124,6 +131,7 @@ class QueueSource final : public Source {
   std::optional<TimingWindow> TakeTimingWindow(std::uint64_t min_vsyncs = 60);
 
  private:
+  Gt4gsFlareReadResult ReadFifo(std::uint8_t *data, std::uint32_t qwords, std::uint32_t generation, std::uint16_t flags);
   using Clock = std::chrono::steady_clock;
 
   struct Job {

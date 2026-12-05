@@ -115,6 +115,37 @@ bool CheckTaggedReadback() {
   return producer.get() && reply == expected;
 }
 
+bool CheckQualifiedFlareReadback(std::uint32_t status, std::size_t bytes, Gt4gsFlareReadResult expected_result) {
+  gt4gs::QueueSource queue("SCUS-97328");
+  std::array<std::uint8_t, 128 * 16> reply;
+  reply.fill(0xCC);
+  auto producer = std::async(std::launch::async, [&] { return queue.PushFlareRead(reply.data(), 42); });
+  gt4gs::Record record;
+  if (queue.Next(record, nullptr) != gt4gs::Source::NextResult::Record ||
+      record.type != static_cast<std::uint16_t>(gs_stream::RecordType::read_fifo) ||
+      record.flags != gt4gs::kRecordFlagFlareQualified ||
+      record.payload_bytes != sizeof(gs_stream::ReadFifoPayload)) {
+    queue.Abort("test: missing qualified read");
+    return false;
+  }
+  gs_stream::ReadFifoPayload read{};
+  std::memcpy(&read, record.payload, sizeof(read));
+  std::uint64_t capacity = 0;
+  std::uint8_t *data = queue.ResponseArea(&capacity);
+  if (read.qwords != 128 || read.reserved != 42 || !data || capacity < bytes ||
+      producer.wait_for(std::chrono::milliseconds(0)) == std::future_status::ready) {
+    queue.Abort("test: invalid or prematurely completed qualified read");
+    return false;
+  }
+  std::memset(data, 0xA5, bytes);
+  queue.CompleteReadback(read.request_id, bytes, status);
+  queue.Release();
+
+  std::array<std::uint8_t, 128 * 16> expected;
+  expected.fill(expected_result == GT4GS_FLARE_READ_EXACT ? 0xA5 : 0xCC);
+  return producer.get() == expected_result && reply == expected;
+}
+
 bool CheckFramesInFlight(std::uint32_t requested_limit, std::uint32_t expected_limit) {
   using namespace std::chrono_literals;
   gt4gs::QueueSource queue("SCUS-97328", true, requested_limit);
@@ -208,6 +239,12 @@ int main() {
   }
   if (!CheckTaggedReadback()) {
     std::fputs("Tagged FIFO lost its generation or reply bytes\n", stderr);
+    return 1;
+  }
+  if (!CheckQualifiedFlareReadback(gs_stream::kReadbackOk, 128 * 16, GT4GS_FLARE_READ_EXACT) ||
+      !CheckQualifiedFlareReadback(gt4gs::kReadbackGpuOwned, 0, GT4GS_FLARE_READ_GPU_OWNED) ||
+      !CheckQualifiedFlareReadback(gs_stream::kReadbackOk, 16, GT4GS_FLARE_READ_FAILED)) {
+    std::fputs("Qualified flare read accepted an incomplete or premature reply\n", stderr);
     return 1;
   }
   if (!CheckFramesInFlight(2, 2) || !CheckFramesInFlight(3, 3) || !CheckFramesInFlight(4, 2)) {

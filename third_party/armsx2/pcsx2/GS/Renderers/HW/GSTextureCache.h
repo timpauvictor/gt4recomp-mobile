@@ -32,7 +32,7 @@ public:
 	friend GSHwHack;
 #ifdef __ANDROID__
 	static void BeginFlareRead(u32 generation, bool gpu_only = false);
-	static void EndGpuOnlyFlareRead(const u8* fifo_data);
+	static bool EndGpuOnlyFlareRead(const u8* fifo_data);
 	static void QualifyGpuOnlyFlareSource(bool matches);
 	static u32 GetFlareReadGeneration();
 	const GSTexture* FindFlareVisibility(u32 generation, u32 pixel);

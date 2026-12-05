@@ -1033,6 +1033,11 @@ uint64_t gt4gs_read_flare_gpu_only(uint32_t generation) {
   return s_source->PushReadFifoNoWait(128, generation);
 }
 
+Gt4gsFlareReadResult gt4gs_read_flare_table(void *data, uint32_t generation) {
+  if (s_source == nullptr) return GT4GS_FLARE_READ_FAILED;
+  return s_source->PushFlareRead(static_cast<std::uint8_t *>(data), generation);
+}
+
 uint64_t gt4gs_read_fifo_nowait(uint32_t qwords) {
   if (s_source == nullptr) return 0;
   return s_source->PushReadFifoNoWait(qwords);

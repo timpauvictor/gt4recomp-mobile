@@ -16,6 +16,9 @@
 #include "GS/Renderers/HW/GSTextureCache.h"
 #include "GS/GSDumpBundle.h"
 #include "GS/Renderers/Vulkan/GSVulkanWaitTiming.h"
+#ifdef ENABLE_VULKAN
+#include "GS/Renderers/Vulkan/GSDeviceVK.h"
+#endif
 #include "GSDumpReplayer.h"
 #include "Gif_Unit.h"
 #include "Host.h"
@@ -367,11 +370,62 @@ bool DoVsync(const Record &record) {
   return true;
 }
 
+void PublishFifoReply(const proto::ReadFifoPayload &read, u64 bytes, u32 status) {
+  if (s_source == nullptr) return;
+  if (bytes != 0) {
+    u64 capacity = 0;
+    u8 *response = s_source->ResponseArea(&capacity);
+    if (response == nullptr || bytes > capacity) {
+      PostError(proto::ErrorCode::bad_record, false,
+                "READ_FIFO of " + std::to_string(read.qwords) + " qwords exceeds the response area");
+      s_source->CompleteReadback(read.request_id, 0, proto::kReadbackFailed);
+      return;
+    }
+    std::memcpy(response, s_readback_buffer.data(), static_cast<size_t>(bytes));
+  }
+  s_source->CompleteReadback(read.request_id, bytes, status);
+}
+
+bool CanOwnFlareVisibility() {
+#ifdef ENABLE_VULKAN
+  return GSConfig.UpscaleMultiplier == 2.0f &&
+         g_gs_device && g_gs_device->GetRenderAPI() == RenderAPI::Vulkan &&
+         GSDeviceVK::GetInstance()->GetFlareVertexAtlas() != nullptr;
+#else
+  return false;
+#endif
+}
+
+bool DoQualifiedFlareRead(const proto::ReadFifoPayload &read) {
+  if (read.qwords != kTracedFifoQwords || read.reserved == 0) return false;
+  if (EmuConfig.GS.HWDownloadMode != GSHardwareDownloadMode::Enabled) {
+    PublishFifoReply(read, 0, proto::kReadbackFailed);
+    return true;
+  }
+
+  const u64 bytes = static_cast<u64>(read.qwords) * 16;
+  s_readback_buffer.assign(static_cast<size_t>(bytes) + 16, 0);
+  bool gpu_owned = false;
+  MTGS::RunOnGSThread([&read, &gpu_owned]() {
+    const bool can_own = CanOwnFlareVisibility();
+    if (can_own)
+      GSTextureCache::BeginFlareRead(read.reserved, true);
+    GSInitAndReadFIFO(s_readback_buffer.data(), read.qwords);
+    if (can_own)
+      gpu_owned = GSTextureCache::EndGpuOnlyFlareRead(s_readback_buffer.data());
+  });
+  MTGS::WaitGS(false, false, false);
+  PublishFifoReply(read, gpu_owned ? 0 : bytes, gpu_owned ? kReadbackGpuOwned : proto::kReadbackOk);
+  return true;
+}
+
 bool DoReadFifo(const Record &record) {
   proto::ReadFifoPayload read;
   if (record.payload_bytes < sizeof(read)) return false;
   std::memcpy(&read, record.payload, sizeof(read));
   ++s_readbacks;
+  if ((record.flags & kRecordFlagFlareQualified) != 0)
+    return DoQualifiedFlareRead(read);
   if ((record.flags & proto::kRecordFlagFlareGpuOnly) != 0) {
     if (read.qwords != kTracedFifoQwords || read.reserved == 0) return false;
     const u32 generation = read.reserved;
@@ -438,17 +492,7 @@ bool DoReadFifo(const Record &record) {
   const u32 status = (EmuConfig.GS.HWDownloadMode == GSHardwareDownloadMode::Disabled && GSIsHardwareRenderer())
                          ? proto::kReadbackZeroFilled
                          : proto::kReadbackOk;
-  if (s_source == nullptr) return true;
-  u64 capacity = 0;
-  u8 *response = s_source->ResponseArea(&capacity);
-  if (response == nullptr || bytes > capacity) {
-    PostError(proto::ErrorCode::bad_record, false,
-              "READ_FIFO of " + std::to_string(read.qwords) + " qwords exceeds the response area");
-    s_source->CompleteReadback(read.request_id, 0, proto::kReadbackFailed);
-    return true;
-  }
-  std::memcpy(response, s_readback_buffer.data(), static_cast<size_t>(bytes));
-  s_source->CompleteReadback(read.request_id, bytes, status);
+  PublishFifoReply(read, bytes, status);
   return true;
 }
 
