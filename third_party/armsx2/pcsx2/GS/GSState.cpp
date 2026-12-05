@@ -5115,7 +5115,14 @@ void GSState::ReadFIFO(u8* mem, int size)
 	Read(mem, size);
 
 	if (GSDumpBase* dump = GetDumpSink())
+	{
+#ifdef __ANDROID__
+		if (const u32 generation = GSTextureCache::GetFlareReadGeneration())
+			__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
+				"gs_flare_dump_read packet=%u generation=%u qwords=%d", dump->GetPacketIndex(), generation, size / 16);
+#endif
 		dump->ReadFIFO(size / 16);
+	}
 }
 
 void GSState::ReadLocalMemoryUnsync(u8* mem, int qwc, GIFRegBITBLTBUF BITBLTBUF, GIFRegTRXPOS TRXPOS, GIFRegTRXREG TRXREG)
@@ -5514,7 +5521,22 @@ void GSState::Transfer(const u8* mem, u32 size)
 	if (mem > start)
 	{
 		if (GSDumpBase* dump = GetDumpSink())
+		{
+#ifdef __ANDROID__
+			const auto& trace = s_flare_packet_trace;
+			if (trace.generation != 0)
+			{
+				u64 hash = 0xCBF29CE484222325ull;
+				for (const u8* at = start; at != mem; ++at)
+					hash = (hash ^ *at) * 0x100000001B3ull;
+				__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
+					"gs_flare_dump_gif packet=%u generation=%u pixel=%u bytes=%u fnv=%016llx",
+					dump->GetPacketIndex(), trace.generation, trace.pixel,
+					static_cast<unsigned>(mem - start), static_cast<unsigned long long>(hash));
+			}
+#endif
 			dump->Transfer(index, start, mem - start);
+		}
 	}
 
 	if (index == 0)

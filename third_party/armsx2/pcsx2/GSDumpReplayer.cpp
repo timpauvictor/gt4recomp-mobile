@@ -29,6 +29,58 @@
 #include "common/Timer.h"
 
 #include <atomic>
+#ifdef __ANDROID__
+#include "GS/Renderers/HW/GSTextureCache.h"
+#include <android/log.h>
+#include <fstream>
+#include <unordered_map>
+
+void GSBeginFlarePacketTrace(u32 generation, u32 pixel, u32 qwords);
+
+namespace {
+struct FlareReplayTag
+{
+	char kind = 0;
+	u32 generation = 0;
+	u32 pixel = 0;
+	u32 bytes = 0;
+	u64 hash = 0;
+};
+
+const FlareReplayTag* FindFlareReplayTag(u32 packet)
+{
+	static const auto tags = [] {
+		std::unordered_map<u32, FlareReplayTag> result;
+		const char* path = std::getenv("GT4_FLARE_REPLAY_TAGS");
+		if (!path)
+			return result;
+		std::ifstream input(path);
+		u32 index;
+		FlareReplayTag tag;
+		bool invalid = false;
+		while (input >> index >> tag.kind >> tag.generation >> tag.pixel >> tag.bytes >> std::hex >> tag.hash >> std::dec)
+		{
+			if (!tag.generation || tag.pixel >= 512 || (tag.kind != 'G' && tag.kind != 'R') ||
+				!result.emplace(index, tag).second)
+			{
+				invalid = true;
+				break;
+			}
+		}
+		if (invalid || !input.eof() || result.empty())
+		{
+			Console.Error("GS flare replay tags could not be loaded");
+			result.clear();
+		}
+		__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
+			"gs_flare_replay_tags count=%u", static_cast<unsigned>(result.size()));
+		return result;
+	}();
+	const auto it = tags.find(packet);
+	return it == tags.end() ? nullptr : &it->second;
+}
+}
+#endif
 
 static void GSDumpReplayerCpuReserve();
 static void GSDumpReplayerCpuShutdown();
@@ -340,6 +392,15 @@ void GSDumpReplayerCpuStep()
 		}
 	}
 
+#ifdef __ANDROID__
+	const FlareReplayTag* flare = FindFlareReplayTag(this_packet);
+	if (flare && ((flare->kind == 'G' && packet.id != GSDumpTypes::GSType::Transfer) ||
+		(flare->kind == 'R' && packet.id != GSDumpTypes::GSType::ReadFIFO2)))
+	{
+		__android_log_print(ANDROID_LOG_ERROR, "GT4VulkanTiming", "gs_flare_replay_tag_error packet=%u", this_packet);
+		flare = nullptr;
+	}
+#endif
 	switch (packet.id)
 	{
 		case GSDumpTypes::GSType::Transfer:
@@ -369,8 +430,31 @@ void GSDumpReplayerCpuStep()
 				case GSDumpTypes::GSTransferPath::Path2:
 				case GSDumpTypes::GSTransferPath::Path3:
 				{
+#ifdef __ANDROID__
+					if (flare)
+					{
+						u64 hash = 0xCBF29CE484222325ull;
+						for (u32 i = 0; i < static_cast<u32>(packet.length); ++i)
+							hash = (hash ^ packet.data[i]) * 0x100000001B3ull;
+						if (flare->bytes != static_cast<u32>(packet.length) || flare->hash != hash ||
+							packet.path != GSDumpTypes::GSTransferPath::Path1New)
+						{
+							__android_log_print(ANDROID_LOG_ERROR, "GT4VulkanTiming", "gs_flare_replay_tag_error packet=%u", this_packet);
+							flare = nullptr;
+						}
+						else
+						{
+							const auto tag = *flare;
+							MTGS::RunOnGSThread([tag]() { GSBeginFlarePacketTrace(tag.generation, tag.pixel, tag.bytes / 16); });
+						}
+					}
+#endif
 					GSDumpReplayerSendPacketToMTGS(static_cast<GIF_PATH>(static_cast<u8>(packet.path) - 1),
 						packet.data, packet.length);
+#ifdef __ANDROID__
+					if (flare)
+						MTGS::RunOnGSThread([]() { GSBeginFlarePacketTrace(0, 0, 0); });
+#endif
 				}
 				break;
 
@@ -400,6 +484,34 @@ void GSDumpReplayerCpuStep()
 
 			// Allocate an extra quadword, some transfers write too much (e.g. Lego Racers 2 with Z24 downloads).
 			std::unique_ptr<u8[]> arr(new u8[(size + 1) * 16]);
+#ifdef __ANDROID__
+			if (flare && (size != 128 || flare->bytes != size * 16))
+			{
+				__android_log_print(ANDROID_LOG_ERROR, "GT4VulkanTiming", "gs_flare_replay_tag_error packet=%u", this_packet);
+				flare = nullptr;
+			}
+			if (flare)
+			{
+				const u32 generation = flare->generation;
+				static const bool gpu_only = std::getenv("GT4_FLARE_GPU_ONLY") != nullptr;
+				if (gpu_only)
+				{
+					MTGS::RunOnGSThread([generation]() {
+						std::array<u8, 129 * 16> ignored{};
+						GSTextureCache::BeginFlareRead(generation, true);
+						GSInitAndReadFIFO(ignored.data(), 128);
+						GSTextureCache::EndGpuOnlyFlareRead(ignored.data());
+					});
+				}
+				else
+				{
+					MTGS::RunOnGSThread([generation]() { GSTextureCache::BeginFlareRead(generation); });
+					MTGS::InitAndReadFIFO(arr.get(), size);
+					MTGS::RunOnGSThread([]() { GSTextureCache::BeginFlareRead(0); });
+				}
+				break;
+			}
+#endif
 			MTGS::InitAndReadFIFO(arr.get(), size);
 			if (s_read_fifo_hook)
 				s_read_fifo_hook(this_packet, arr.get(), size);

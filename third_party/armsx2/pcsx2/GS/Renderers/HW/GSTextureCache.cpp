@@ -325,6 +325,11 @@ void GSTextureCache::BeginFlareRead(u32 generation, bool gpu_only)
 	s_flare_source_verified = false;
 }
 
+u32 GSTextureCache::GetFlareReadGeneration()
+{
+	return s_flare_read_generation;
+}
+
 void GSTextureCache::QualifyGpuOnlyFlareSource(bool matches)
 {
 	s_flare_source_verified = s_flare_gpu_only && matches;

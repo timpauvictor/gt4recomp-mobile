@@ -303,6 +303,18 @@ bool CreateSessionFolders() {
 void HashParityReadFifo(u32 packet, const u8 *data, u32 qwords) {
   const std::string hash = SHA256Digest::HashHex(data, static_cast<size_t>(qwords) * 16);
   LogLine("GS FIFO parity packet=%u qwords=%u sha256=%s", packet, qwords, hash.c_str());
+  static const bool show_bytes = std::getenv("GT4_FLARE_PARITY_FIFO_BYTES") != nullptr;
+  if (show_bytes && qwords == 128) {
+    constexpr char digits[] = "0123456789abcdef";
+    for (u32 offset = 0; offset < 2048; offset += 256) {
+      std::array<char, 513> hex{};
+      for (u32 i = 0; i < 256; ++i) {
+        hex[i * 2] = digits[data[offset + i] >> 4];
+        hex[i * 2 + 1] = digits[data[offset + i] & 15];
+      }
+      LogLine("GS flare FIFO bytes packet=%u offset=%u data=%s", packet, offset, hex.data());
+    }
+  }
 }
 
 void HashParityFrame(u32 packet, bool is_vsync) {

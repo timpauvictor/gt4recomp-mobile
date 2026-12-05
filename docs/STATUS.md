@@ -19,8 +19,10 @@ matched after copying to one Vulkan texture. The flare shader
 ran live at 2x with both hybrid fallback pipelines initialized.
 The GPU-only variant skipped the download for all 120 tagged
 Motegi reads. In four same-build Motegi runs, gaps over 20 ms
-fell from 13 and 15 to one each. Pixel parity and unrelated FIFO
-reply identity are pending.
+fell from 13 and 15 to one each. The fixed replay matched all
+124 composed frames and eight rearmed alias replies in both
+final runs. One earlier alias mismatch remains unexplained.
+Original flare rendering and other scenes still need comparison.
 Both broad draw omissions failed output
 parity. The deferred-clear prototype matched full GS memory on
 two fixed captures and reduced renderer-thread CPU time by about

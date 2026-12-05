@@ -105,9 +105,15 @@ public:
 	/// The file the user ends up with: the zip once a bundle is set, otherwise the dump itself.
 	__fi const std::string& GetFinalPath() const { return m_bundle_path.empty() ? m_filename : m_bundle_path; }
 
+	u32 GetPacketIndex() const { return m_packet_index; }
 	void ReadFIFO(u32 size);
 	void Transfer(int index, const u8* mem, size_t size);
 	bool VSync(int field, bool last, const GSPrivRegSet* regs);
+
+private:
+	u32 m_packet_index = 0;
+
+public:
 
 	static std::unique_ptr<GSDumpBase> CreateUncompressedDump(
 		const std::string& fn, const std::string& serial, u32 crc,

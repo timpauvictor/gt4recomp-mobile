@@ -116,6 +116,7 @@ void GSDumpBase::Transfer(int index, const u8* mem, size_t size)
 	if (size == 0)
 		return;
 
+	++m_packet_index;
 	AppendRawData(0);
 	AppendRawData(static_cast<u8>(index));
 	AppendRawData(&size, 4);
@@ -127,6 +128,7 @@ void GSDumpBase::ReadFIFO(u32 size)
 	if (size == 0)
 		return;
 
+	++m_packet_index;
 	AppendRawData(2);
 	AppendRawData(&size, 4);
 }
@@ -137,6 +139,7 @@ bool GSDumpBase::VSync(int field, bool last, const GSPrivRegSet* regs)
 	if (!m_gs)
 		return true;
 
+	m_packet_index += 2; // The register image and VSync are separate packets.
 	AppendRawData(3);
 	AppendRawData(regs, sizeof(*regs));
 
