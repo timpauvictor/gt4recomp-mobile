@@ -30,6 +30,10 @@
 #include <bit>
 #include <thread>
 
+#ifdef __ANDROID__
+#include <android/log.h>
+#endif
+
 #if defined(__linux__)
 #include <sched.h>
 #include <sys/prctl.h>
@@ -4021,10 +4025,38 @@ u32 GSState::CalcMask(int exp, int max_exp)
 	return (1 << std::min(amount, 23)) - 1;
 }
 
+#ifdef __ANDROID__
+namespace {
+struct FlarePacketTrace
+{
+	u32 generation = 0;
+	u32 pixel = 0;
+	u32 qwords = 0;
+	u32 flushes = 0;
+};
+thread_local FlarePacketTrace s_flare_packet_trace;
+}
+
+void GSBeginFlarePacketTrace(u32 generation, u32 pixel, u32 qwords)
+{
+	s_flare_packet_trace = {generation, pixel, qwords, 0};
+}
+#endif
+
 void GSState::FlushPrim()
 {
 	if (m_index->tail == 0)
 		return;
+
+#ifdef __ANDROID__
+	if (auto& trace = s_flare_packet_trace; trace.generation != 0)
+	{
+		++trace.flushes;
+		__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
+			"gs_flare_flush generation=%u pixel=%u qwords=%u indices=%u prim=%u",
+			trace.generation, trace.pixel, trace.qwords, m_index->tail, static_cast<unsigned>(PRIM->PRIM));
+	}
+#endif
 
 	// Front side: clear texture cache flushed flag, since we're reading from it.
 	// Front-computable (PRIM is the draw env's) and read by the front-side
@@ -5153,6 +5185,22 @@ template void GSState::Transfer<3>(const u8* mem, u32 size);
 template <int index>
 void GSState::Transfer(const u8* mem, u32 size)
 {
+#ifdef __ANDROID__
+	struct FlareTransferTrace
+	{
+		const GSState& state;
+		u32 before;
+		u32 size;
+		~FlareTransferTrace()
+		{
+			const auto& trace = s_flare_packet_trace;
+			if (trace.generation != 0)
+				__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
+					"gs_flare_parse generation=%u pixel=%u qwords=%u parsed=%u before=%u after=%u flushes=%u",
+					trace.generation, trace.pixel, trace.qwords, size, before, state.m_index->tail, trace.flushes);
+		}
+	} flare_trace{*this, m_index->tail, size};
+#endif
 	const u8* start = mem;
 
 	GIFPath& path = m_path[index];

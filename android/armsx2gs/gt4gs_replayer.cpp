@@ -34,6 +34,8 @@
 #include <vector>
 #include <unistd.h>
 
+void GSBeginFlarePacketTrace(u32 generation, u32 pixel, u32 qwords);
+
 #include "gt4gs_host.h"
 #include "gt4gs_hud.h"
 #include "gt4gs_queue.h"
@@ -264,6 +266,14 @@ bool DoGif(const Record &record) {
       __android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
                           "gs_flare_path1 generation=%u pixel=%u qwords=%u fnv=%016" PRIx64,
                           gif.reserved1, pixel, gif.bytes / 16u, static_cast<uint64_t>(hash));
+      if (std::getenv("GT4_FLARE_TRACE_DRAW") != nullptr) {
+        const u32 generation = gif.reserved1;
+        const u32 qwords = gif.bytes / 16u;
+        MTGS::RunOnGSThread([generation, pixel, qwords]() { GSBeginFlarePacketTrace(generation, pixel, qwords); });
+        SendGif(gif.path, data, gif.bytes);
+        MTGS::RunOnGSThread([]() { GSBeginFlarePacketTrace(0, 0, 0); });
+        return true;
+      }
     }
   }
   SendGif(gif.path, data, gif.bytes);
