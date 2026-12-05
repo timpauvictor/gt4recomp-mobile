@@ -1499,22 +1499,22 @@ bool read_fifo(std::uint8_t *data, std::uint32_t qwords) {
 namespace {
 struct FlareDestination {
   std::uint32_t address = 0;
-  std::uint32_t generation = 0;
+  FlareReadTag tag;
 };
 thread_local FlareDestination flare_destination;
 }
 
-void note_flare_table(std::uint32_t guest_base, std::uint32_t generation) {
-  flare_destination = {guest_base & 0x1fffffffu, generation};
+void note_flare_table(std::uint32_t guest_base, FlareReadTag tag) {
+  flare_destination = {guest_base & 0x1fffffffu, tag};
 }
 
-std::uint32_t take_flare_generation(const std::uint8_t *destination, std::uint32_t qwords) {
-  if (flare_destination.generation == 0 || flare_destination.address == 0 ||
+FlareReadTag take_flare_read_tag(const std::uint8_t *destination, std::uint32_t qwords) {
+  if (flare_destination.tag.generation == 0 || flare_destination.address == 0 ||
       qwords != 128 || guest_address(destination) != flare_destination.address)
-    return 0;
-  const std::uint32_t generation = flare_destination.generation;
+    return {};
+  const FlareReadTag tag = flare_destination.tag;
   flare_destination = {};
-  return generation;
+  return tag;
 }
 
 void set_guest_ram(std::uint8_t *base, std::uint32_t size) {

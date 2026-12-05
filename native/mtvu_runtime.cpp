@@ -706,7 +706,12 @@ void post_table_patches(Runtime &r, std::uint64_t job, std::vector<Runtime::Tabl
 }  // namespace
 
 #if defined(__ANDROID__)
-void observe_accurate_flare_reply(const std::uint8_t *data, std::uint32_t generation) {
+bool flare_trial_journal_ready() {
+  const Runtime &r = rt();
+  return enabled() && r.donor.render_flare_gif && !r.direct && !r.settings.verify && flare_trace_enabled();
+}
+
+void observe_flare_reply(const std::uint8_t *data, std::uint32_t generation) {
   Runtime &r = rt();
   if (!r.donor.render_flare_gif || r.direct || !flare_trace_enabled()) return;
   r.flare_table_address = generation != 0 ? data : nullptr;

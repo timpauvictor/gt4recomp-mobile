@@ -41,8 +41,10 @@ packets in an accurate 2x Motegi run. A subsequent capture
 joined all 120 accurate replies to pre-FIFO state, EE consumer
 calls, emitted DMA refs and tagged PATH1 output. A 2x Infineon
 control joined 38 late sun reads to a distinct EE consumer,
-36 visible 85-qword packets and two empty packets. Ordered GPU
-substitution and broader consumer qualification remain open.
+36 visible 85-qword packets and two empty packets. The tracked
+default-off trial then verified 120 GPU-owned Motegi replies
+with 2,736 resolved lookups and 41 exact Infineon sun reads.
+Broader qualification and final validation remain open.
 
 Two warm Motegi pairs favored the no-wait flare probe, which also
 hides the effect. Most game-side inputs for the faithful trial

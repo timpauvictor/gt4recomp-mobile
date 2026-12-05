@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 
 DMA_HOOKS = {
     '#include "units.hpp"\n': '#include "flare_producer_trace.inc"\n',
-    "\nL_00497EF8:\n": "    gt4::android_flare_trace::begin(c.r[5].w[0]);\n",
+    "\nL_00497EF8:\n": "    gt4::android_flare_trace::begin(c.r[31].w[0], c.r[4].w[0], c.r[5].w[0]);\n",
     "\nL_00497F30:\n": "    gt4::android_flare_trace::complete();\n",
     "\nL_00497F48:\n": (
         "    gt4::android_flare_trace::consumer_route(c.r[31].w[0], c.r[4].w[0],"

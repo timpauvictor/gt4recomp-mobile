@@ -34,3 +34,14 @@ class AnalyzeFlareRoutesTest(unittest.TestCase):
         self.assertEqual(report["without_tagged_path1"], [2])
         self.assertEqual(report["generations"][0]["table_qwords_referenced"], [1])
         self.assertEqual(report["generations"][0]["path1_packet_sizes"], {121: 1})
+
+
+    def test_ordered_reply_is_joined_without_counting_it_as_ordinary_fifo(self):
+        report = summarize([
+            " 100.000 10 22 I GT4Recomp-game: gt4_flare_ordered_reply generation=1 result=gpu",
+            " 100.001 10 22 I GT4VulkanTiming: gs_flare_path1 generation=1 pixel=4 qwords=187",
+        ], 10)
+        self.assertEqual(report["accurate_fifo_replies"], 0)
+        self.assertEqual(report["ordered_fifo_replies"], {"gpu": 1})
+        self.assertEqual(report["without_tagged_path1"], [])
+        self.assertEqual(report["generations"][0]["ordered_reply"], "gpu")

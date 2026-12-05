@@ -36,6 +36,8 @@ using PrivFn = void (*)(std::uint32_t address, std::uint64_t value);
 using VsyncFn = void (*)(int odd_field);
 using ReadFifoFn = int (*)(void *data, std::uint32_t qwords);
 using ReadFifoTaggedFn = int (*)(void *data, std::uint32_t qwords, std::uint32_t flare_generation);
+enum class FlareReply : int { failed = 0, exact = 1, gpu_owned = 2 };
+using ReadFlareFn = FlareReply (*)(void *data, std::uint32_t generation);
 using ReadFifoNowaitFn = std::uint64_t (*)(std::uint32_t qwords);
 using ResetFn = void (*)(int kind);
 using AspectFn = void (*)(int fill, std::uint32_t ratio_millionths);
@@ -68,6 +70,7 @@ struct Library {
   VsyncFn vsync = nullptr;
   ReadFifoFn read_fifo = nullptr;
   ReadFifoTaggedFn read_fifo_tagged = nullptr;
+  ReadFlareFn read_flare = nullptr;
   ReadFifoNowaitFn read_fifo_nowait = nullptr;
   ResetFn reset = nullptr;
   AspectFn display_aspect = nullptr;
@@ -102,6 +105,7 @@ Library &library() {
     out.vsync = reinterpret_cast<VsyncFn>(resolve("gt4gs_vsync"));
     out.read_fifo = reinterpret_cast<ReadFifoFn>(resolve("gt4gs_read_fifo"));
     out.read_fifo_tagged = reinterpret_cast<ReadFifoTaggedFn>(resolve("gt4gs_read_fifo_tagged"));
+    out.read_flare = reinterpret_cast<ReadFlareFn>(resolve("gt4gs_read_flare_table"));
     out.read_fifo_nowait = reinterpret_cast<ReadFifoNowaitFn>(resolve("gt4gs_read_fifo_nowait"));
     out.reset = reinterpret_cast<ResetFn>(resolve("gt4gs_reset"));
     out.display_aspect = reinterpret_cast<AspectFn>(resolve("gt4gs_display_aspect"));
@@ -216,7 +220,7 @@ void read_fifo(std::uint8_t *data, std::uint32_t qwords) {
     // posted to the library without waiting (the late reply is discarded). Every other read keeps the blocking drain.
     static std::uint64_t flare_zero_answers = 0;
     if (armsx2::answer_flare_table_with_zeros(data, qwords, hide_flares_requested(), lib.read_fifo_nowait)) {
-      gt4::mtvu::observe_accurate_flare_reply(nullptr, 0);
+      gt4::mtvu::observe_flare_reply(nullptr, 0);
       const std::uint64_t answered = ++flare_zero_answers;
       if (answered == 1)
         std::fprintf(stderr, "[gs] flare table answered as zeros\n");
@@ -225,10 +229,29 @@ void read_fifo(std::uint8_t *data, std::uint32_t qwords) {
                      static_cast<unsigned long long>(answered));
       return;
     }
-    const std::uint32_t generation = lib.read_fifo_tagged ? take_flare_generation(data, qwords) : 0;
-    if (generation != 0) {
-      const bool answered = lib.read_fifo_tagged(data, qwords, generation) != 0;
-      gt4::mtvu::observe_accurate_flare_reply(data, answered ? generation : 0);
+    const FlareReadTag tag = take_flare_read_tag(data, qwords);
+    static const bool ordered_trial = [] {
+      const char *value = std::getenv("GT4_FLARE_ORDERED_LIGHT_TRIAL");
+      return value && std::strcmp(value, "1") == 0 &&
+             std::getenv("GT4_FLARE_GPU_SHADER") && std::getenv("GT4_FLARE_GPU_SNAPSHOT");
+    }();
+    if (tag.ordered_trial && ordered_trial && lib.read_flare && gt4::mtvu::flare_trial_journal_ready()) {
+      const FlareReply reply = lib.read_flare(data, tag.generation);
+      if (reply == FlareReply::gpu_owned) {
+        std::memset(data, 255, static_cast<std::size_t>(qwords) * 16u);
+      } else if (reply != FlareReply::exact) {
+        std::fprintf(stderr, "[gs] ordered flare reply failed for generation %u\n", tag.generation);
+        std::abort();
+      }
+      // Exact replies already drove the original VU opacity. Only GPU-owned geometry may sample the atlas.
+      gt4::mtvu::observe_flare_reply(data, reply == FlareReply::gpu_owned ? tag.generation : 0);
+      std::fprintf(stderr, "gt4_flare_ordered_reply generation=%u result=%s\n",
+                   tag.generation, reply == FlareReply::gpu_owned ? "gpu" : "exact");
+      return;
+    }
+    if (tag.generation != 0 && lib.read_fifo_tagged) {
+      const bool answered = lib.read_fifo_tagged(data, qwords, tag.generation) != 0;
+      gt4::mtvu::observe_flare_reply(data, answered && !ordered_trial ? tag.generation : 0);
     } else {
       lib.read_fifo(data, qwords);
     }
@@ -243,13 +266,13 @@ void vsync(bool odd_field) {
 }
 
 void gs_reset() {
-  gt4::mtvu::observe_accurate_flare_reply(nullptr, 0);
+  gt4::mtvu::observe_flare_reply(nullptr, 0);
   Library &lib = library();
   if (lib.usable) lib.reset(1);
 }
 
 void gif_reset() {
-  gt4::mtvu::observe_accurate_flare_reply(nullptr, 0);
+  gt4::mtvu::observe_flare_reply(nullptr, 0);
   Library &lib = library();
   if (lib.usable) lib.reset(2);
 }

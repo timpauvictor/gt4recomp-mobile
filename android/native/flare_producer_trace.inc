@@ -8,6 +8,13 @@
 #include <cstring>
 
 namespace gt4::android_flare_trace {
+
+struct TrialRoute {
+    std::uint32_t object = 0;
+    std::uint32_t address = 0;
+};
+inline thread_local TrialRoute pending_trial_route;
+
 namespace {
 struct ProducerTrace {
     std::uint32_t pending = 0;
@@ -32,6 +39,12 @@ bool enabled() {
 [[maybe_unused]] void producer_route(std::uint32_t caller, std::uint32_t object, std::uint32_t address,
                                      std::uint32_t n2568, std::uint32_t f2600, std::uint32_t f2604,
                                      std::uint32_t f2608, std::uint32_t n2612, std::uint32_t n6216) {
+    // This opt-in trial covers the observed light-only path. Other states use accurate FIFO.
+    if (caller == 0x0033f140 && f2600 == 0 && f2604 == 0 && f2608 == 0 && n2612 > 0 && n6216 == 0) {
+        pending_trial_route = {object, address};
+    } else {
+        pending_trial_route = {};
+    }
     static thread_local std::uint32_t observations = 0;
     if (!enabled() || observations >= kTraceGenerations)
         return;
@@ -56,12 +69,18 @@ bool enabled() {
                  trace.generation, address, packet, offset);
 }
 
-[[maybe_unused]] void begin(std::uint32_t address) {
+[[maybe_unused]] void begin(std::uint32_t caller, std::uint32_t object, std::uint32_t address) {
+    const TrialRoute route = pending_trial_route;
+    pending_trial_route = {};
     if (!enabled() || !address)
         return;
     trace.pending = address;
-    if (trace.generation < kTraceGenerations)
-        gs_stream::note_flare_table(address, trace.generation + 1);
+    if (trace.generation < kTraceGenerations) {
+        const bool trial = caller == 0x003b88ac && route.object == object && route.address == address;
+        gs_stream::note_flare_table(address, {trace.generation + 1, trial});
+    } else {
+        gs_stream::note_flare_table(0, {});
+    }
 }
 
 [[maybe_unused]] void complete() {
