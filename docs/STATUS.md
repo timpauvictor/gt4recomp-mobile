@@ -1,4 +1,4 @@
-## Retroid 2x experiments underway (2026-12-04)
+## Retroid 2x experiment results (2026-12-04)
 
 At 2x, the GPU-only flare shader matched the CPU opacity reference
 on all 124 composed Motegi frames and all eight ordinary FIFO
@@ -46,8 +46,10 @@ default-off trial then verified 120 GPU-owned Motegi replies
 with 2,736 resolved lookups and 41 exact Infineon sun reads.
 The tracked 2x Motegi pacing bracket measured 14 and 11 late
 gaps on accurate FIFO and two and one on the ordered path. The
-worst steady gap stayed near 33.3 ms. Broader qualification and
-tracked visual and simulation checks remain open.
+worst steady gap stayed near 33.3 ms. A same-input live triple
+replay matched all 124 composed frames and 1,905 race clocks
+and dynamics digests. The trial stays default-off, scoped to
+the tested light route. The play APK and profile were restored.
 
 Two warm Motegi pairs favored the no-wait flare probe, which also
 hides the effect. Most game-side inputs for the faithful trial
