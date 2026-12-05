@@ -1,3 +1,10 @@
+## Retroid play build with GPU flare visibility (2026-12-05)
+
+The owner's GT4-dev profile enables the qualified GPU flare
+trial at 2x with malisx2 and hybrid shader fallback. The APK,
+profile and shader were verified after the in-place update.
+[Deployment record](journal/2026-12-05.md)
+
 ## Retroid 2x experiment results (2026-12-04)
 
 At 2x, the GPU-only flare shader matched the CPU opacity reference
