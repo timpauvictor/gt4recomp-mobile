@@ -2421,6 +2421,12 @@ void GSState::KickPackedBatchLegacy(const GIFPackedReg* RESTRICT r, u32 count)
 	m_v.m[1] = m1;
 }
 
+#ifdef __ANDROID__
+namespace {
+u32 FlareVertexTag();
+}
+#endif
+
 // The two-pass batch. The handler owns every seam; the kernel owns the runs
 // between them. See GSVertexKickKernel.h for what each pass does and why the
 // result is byte-identical to the loop above.
@@ -2456,6 +2462,9 @@ void GSState::KickPackedBatchKernel(const GIFPackedReg* RESTRICT r, u32 count)
 	// m_v is written by whichever path kicks the batch's last vertex: the kernel
 	// from its own parse, the seam from KickPackedOneLegacy's.
 	inv.last_out = &m_v;
+#ifdef __ANDROID__
+	inv.flare_tag = GSUtil::GetPrimClass(prim) == GS_TRIANGLE_CLASS ? FlareVertexTag() : 0;
+#endif
 	// Config-level and so genuinely call-invariant, unlike the cull grid and the
 	// cull bounds below: a seam kick can flush, but it cannot turn draw buffering
 	// on or off.
@@ -4034,8 +4043,17 @@ struct FlarePacketTrace
 	u32 pixel = 0;
 	u32 qwords = 0;
 	u32 flushes = 0;
+	u32 vertex_tag = 0;
 };
 thread_local FlarePacketTrace s_flare_packet_trace;
+thread_local bool s_trace_flare_vertices = false;
+constexpr u32 kFlareVertexMarker = 1u << 31;
+constexpr u32 kVertexFogMask = 0xffu;
+
+u32 FlareVertexTag()
+{
+	return s_flare_packet_trace.vertex_tag;
+}
 }
 
 void GSBeginFlarePacketTrace(u32 generation, u32 pixel, u32 qwords)
@@ -4044,6 +4062,12 @@ void GSBeginFlarePacketTrace(u32 generation, u32 pixel, u32 qwords)
 	if (generation != 0 && std::getenv("GT4_FLARE_GPU_SNAPSHOT") != nullptr)
 	{
 		const bool found = g_texture_cache && g_texture_cache->FindFlareVisibility(generation, pixel);
+		if (found && (qwords == 187 || qwords == 121) && generation < (1u << 14) &&
+			std::getenv("GT4_FLARE_TRACE_VERTICES") != nullptr)
+		{
+			s_trace_flare_vertices = true;
+			s_flare_packet_trace.vertex_tag = kFlareVertexMarker | (generation << 17) | (pixel << 8);
+		}
 		__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
 			"gs_flare_snapshot_lookup generation=%u pixel=%u found=%u",
 			generation, pixel, static_cast<unsigned>(found));
@@ -4116,6 +4140,46 @@ void GSState::FlushPrim()
 
 		pxAssert((int)unused < GSUtil::GetVertexCount(PRIM->PRIM));
 	}
+
+#ifdef __ANDROID__
+	if (s_trace_flare_vertices)
+	{
+		// The standard index list is expanded to triangles for all triangle modes.
+		u32 tagged = 0;
+		u32 mixed = 0;
+		u32 samples = 0;
+		u32 previous = 0;
+		const auto metadata = [this](u32 index) {
+			const u32 fog = m_vertex->buff[m_index->buff[index]].FOG;
+			return (fog & kFlareVertexMarker) ? (fog & ~kVertexFogMask) : 0u;
+		};
+		if (GSUtil::GetPrimClass(PRIM->PRIM) == GS_TRIANGLE_CLASS)
+		{
+			for (u32 index = 0; index + 2 < m_index->tail; index += 3)
+			{
+				const u32 a = metadata(index);
+				const u32 b = metadata(index + 1);
+				const u32 c = metadata(index + 2);
+				if ((a | b | c) == 0)
+					continue;
+				++tagged;
+				mixed += (a != b || a != c);
+				samples += (a != 0 && a != previous);
+				previous = a;
+			}
+		}
+		if (tagged != 0)
+			__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
+				"gs_flare_vertex_batch indices=%u tagged_triangles=%u mixed_triangles=%u sample_runs=%u",
+				m_index->tail, tagged, mixed, samples);
+
+		// This observer never changes the data submitted to the renderer. The
+		// carry-over vertices copied above keep their provenance for the next draw.
+		for (u32 vertex = 0; vertex < tail; ++vertex)
+			if ((m_vertex->buff[vertex].FOG & kFlareVertexMarker) != 0)
+				m_vertex->buff[vertex].FOG &= kVertexFogMask;
+	}
+#endif
 
 	// Front side: draw serials are front-assigned — the front decides draw order.
 	s_n++;
@@ -8182,6 +8246,14 @@ __forceinline void GSState::VertexKickDirect(u32 skip, u32 xraw, u32 yraw, const
 
 	tailptr[0] = v0;
 	tailptr[1] = v1;
+#ifdef __ANDROID__
+	if constexpr (primclass == GS_TRIANGLE_CLASS)
+	{
+		const u32 tag = s_flare_packet_trace.vertex_tag;
+		if (tag != 0 && (c.vbuff[tail].FOG & ~kVertexFogMask) == 0)
+			c.vbuff[tail].FOG |= tag;
+	}
+#endif
 
 	// We maintain the X/Y coordinates for the last 4 vertices, as well as the head for triangle fans, so we can compute
 	// the min/max, and cull degenerate triangles, which saves draws in some cases. Why 4? Mod 4 is cheaper than Mod 3.

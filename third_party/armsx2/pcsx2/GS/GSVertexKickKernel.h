@@ -111,6 +111,9 @@ namespace GSVertexKickKernel
 		// flush, and a flush can move what the rest of the run is decided against.
 		GSVector4i carry_m0;
 		GIFPackedLayout off;
+#ifdef __ANDROID__
+		u32 flare_tag = 0;
+#endif
 		// The cull grid the accepted-prim bbox rounds onto. Appended for the same
 		// reason carry_m0 is: the contiguous layouts never read it, and every field
 		// they do read keeps the offset it had.
@@ -478,6 +481,13 @@ namespace GSVertexKickKernel
 		// instructions a call). Taken per chunk rather than per call, which is
 		// redundant on a multi-chunk call and free on a single-chunk one.
 		*inv.last_out = vbuff[tail0 + count - 1];
+#ifdef __ANDROID__
+		// Stamp after saving m_v and before pass two moves provisional vertices.
+		if (inv.flare_tag != 0)
+			for (u32 vertex = tail0; vertex < tail0 + count; ++vertex)
+				if ((vbuff[vertex].FOG & ~0xffu) == 0)
+					vbuff[vertex].FOG |= inv.flare_tag;
+#endif
 
 		// ---- pass two -------------------------------------------------------
 		u32 head = vertex_buf->head;
