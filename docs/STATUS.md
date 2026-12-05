@@ -3,7 +3,8 @@
 Two warm Motegi pairs favored the no-wait flare probe, which also
 hides the effect. Most game-side inputs for the faithful trial
 were regenerated and verified. A separately pinned recovery build
-is compiling because the original Android host entry is missing. Both broad draw omissions failed output
+booted and completed the 2x Motegi smoke test. A trace build is
+underway to check flare table generations and coordinates. Both broad draw omissions failed output
 parity. The deferred-clear prototype matched full GS memory on
 two fixed captures and reduced renderer-thread CPU time by about
 2.3% in the paired Motegi replay. Live Motegi pacing was mixed
