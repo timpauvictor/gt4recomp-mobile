@@ -4333,6 +4333,6 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 
 ### TASK-269 — Evaluate same-frame GPU flare visibility on Retroid (2026-12-04)
 
-- **State:** Directional gate passed. The separately pinned Android recovery build completed the 2x Motegi smoke test. A non-mutating EE trace build is underway. Renderer-side tag and faithful GPU trial are pending.
+- **State:** Directional gate passed. Android recovery build completed Motegi at 2x. EE trace matched 120 flare generations and 1,359 consumers. Explicit renderer FIFO and draw ownership and the faithful GPU trial are pending.
 - **Acceptance:** Measure the warm Motegi no-wait comparison. For a faithful candidate, remove the tagged round trips while preserving unrelated FIFO replies, visual quality, and simulation timing, and improve warm 2x pacing.
 - **Plan:** [GPU flare visibility](docs/journal/2026-12-04.md#3-keep-flare-visibility-on-the-gpu).
