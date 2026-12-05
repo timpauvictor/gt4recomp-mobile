@@ -93,6 +93,8 @@ void drain_download();
 // Donor operations. The worker callbacks run on the worker thread; render_gs runs on the EE thread.
 // Every callback starts null (1.2.2 bug, TASK-092): donor mode never sets post_vsync, and an uninitialised pointer
 // sent vblank_sync into the TASK-084 deferred path and a call through stack garbage at the first VBlank.
+struct FlareProvenance;
+
 struct Donor {
   void (*worker_vif_packet)(const std::uint8_t *data, std::uint32_t qwc) = nullptr;
   void (*worker_vif_write)(std::uint32_t reg, std::uint32_t value) = nullptr;
@@ -112,6 +114,7 @@ struct Donor {
   // IN-461: puts job `job` at this point of the GS stream; the consumer then reads that job's records from `output`
   // (waiting on `bell`) up to its JobDone. EE thread, at the job's program position.
   void (*post_gs_job)(std::uint64_t job, SpscByteRing &output, Doorbell &bell) = nullptr;
+  void (*render_flare_gif)(const std::uint8_t *, std::uint32_t, FlareProvenance) = nullptr;
 };
 
 // Starts the worker when settings.enabled (EE thread, before emulation). Verify hashing works either way.
@@ -171,6 +174,7 @@ void vblank_sync();
 
 // Worker side, called by the donor GIF transfer when the worker produces GIF bytes (PATH1 XGKICK, PATH2 DIRECT).
 void worker_gif(int path, const std::uint8_t *data, std::uint32_t qwc);
+void worker_gif_with_flare(int path, const std::uint8_t *data, std::uint32_t qwc, FlareProvenance provenance);
 
 // Joins the worker after a final drain. Safe to call when not started.
 void stop();

@@ -1376,7 +1376,51 @@ void on_mtvu_job(std::uint64_t job, gt4::mtvu::SpscByteRing &output, gt4::mtvu::
   sink->mtvu_job(job, output, bell);
 }
 
+namespace {
+#ifdef GT4_GS_STREAM_ARMSX2
+struct TaggedGif {
+  const std::uint8_t *data;
+  std::uint32_t qwc;
+  std::uint32_t generation;
+  std::uint16_t pixel;
+};
+thread_local const TaggedGif *active_flare_gif = nullptr;
+#endif
+}  // namespace
+
+bool flare_gif_tags_available() {
+#ifdef GT4_GS_STREAM_ARMSX2
+  return renderer() == Renderer::armsx2 && armsx2_flare_tags_available();
+#else
+  return false;
+#endif
+}
+
+void render_tagged_flare_gif(void (*render)(int, const std::uint8_t *, std::uint32_t),
+                             const std::uint8_t *data, std::uint32_t qwc,
+                             std::uint32_t generation, std::uint16_t pixel) {
+#ifdef GT4_GS_STREAM_ARMSX2
+  const TaggedGif tag{data, qwc, generation, pixel};
+  struct RestoreTag {
+    const TaggedGif *previous;
+    ~RestoreTag() { active_flare_gif = previous; }
+  } restore{active_flare_gif};
+  active_flare_gif = &tag;
+#else
+  (void)generation;
+  (void)pixel;
+#endif
+  render(1, data, qwc);
+}
+
 bool on_gif_render(int path, const std::uint8_t *data, std::uint32_t qwc) {
+#ifdef GT4_GS_STREAM_ARMSX2
+  if (path == 1 && active_flare_gif && data == active_flare_gif->data && qwc == active_flare_gif->qwc &&
+      renderer() == Renderer::armsx2 && hw_sink() &&
+      armsx2_forward_flare_gif(data, qwc, active_flare_gif->generation, active_flare_gif->pixel)) {
+    return true;
+  }
+#endif
   if (const InProcessSink *sink = hw_sink()) {
     if (qwc) sink->gif(path, data, qwc);
     return true;

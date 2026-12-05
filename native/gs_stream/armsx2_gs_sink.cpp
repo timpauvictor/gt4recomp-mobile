@@ -62,6 +62,7 @@ struct Library {
   ResizeFn resize = nullptr;
   VoidVoid detach_window = nullptr;
   GifFn gif = nullptr;
+  void (*gif_flare)(const void *, std::uint32_t, std::uint32_t, std::uint16_t) = nullptr;
   PrivFn privileged = nullptr;
   VsyncFn vsync = nullptr;
   ReadFifoFn read_fifo = nullptr;
@@ -95,6 +96,7 @@ Library &library() {
     out.resize = reinterpret_cast<ResizeFn>(resolve("gt4gs_resize"));
     out.detach_window = reinterpret_cast<VoidVoid>(resolve("gt4gs_detach_window"));
     out.gif = reinterpret_cast<GifFn>(resolve("gt4gs_gif"));
+    out.gif_flare = reinterpret_cast<decltype(out.gif_flare)>(resolve("gt4gs_gif_flare"));
     out.privileged = reinterpret_cast<PrivFn>(resolve("gt4gs_privileged"));
     out.vsync = reinterpret_cast<VsyncFn>(resolve("gt4gs_vsync"));
     out.read_fifo = reinterpret_cast<ReadFifoFn>(resolve("gt4gs_read_fifo"));
@@ -309,6 +311,18 @@ bool armsx2_available(std::string &error) {
   Library &lib = library();
   error = lib.error;
   return lib.usable;
+}
+
+bool armsx2_flare_tags_available() {
+  const Library &lib = library();
+  return lib.usable && lib.gif_flare && lib.read_fifo_tagged;
+}
+
+bool armsx2_forward_flare_gif(const std::uint8_t *data, std::uint32_t qwc,
+                             std::uint32_t generation, std::uint16_t pixel) {
+  if (!armsx2_flare_tags_available()) return false;
+  library().gif_flare(data, qwc * 16u, generation, pixel);
+  return true;
 }
 
 }  // namespace gt4::gs_stream

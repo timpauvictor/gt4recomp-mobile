@@ -23,4 +23,8 @@ const InProcessSink &armsx2_in_process_sink();
 // True when libgt4gs.so was found and its ABI matches (checked once, lazily).
 bool armsx2_available(std::string &error);
 
+bool armsx2_flare_tags_available();
+bool armsx2_forward_flare_gif(const std::uint8_t *data, std::uint32_t qwc,
+                             std::uint32_t generation, std::uint16_t pixel);
+
 }  // namespace gt4::gs_stream

@@ -56,6 +56,14 @@ class DonorSink final : public GsSink {
     gt4::perf::Scope drain(gt4::perf::Category::gs_drain);
     render_(path, data, static_cast<std::uint32_t>(bytes / 16));
   }
+  void set_flare_consumer(void (*render)(const std::uint8_t *, std::uint32_t, FlareProvenance)) {
+    render_flare_ = render;
+  }
+  void flare_gif_transfer(const std::uint8_t *data, std::size_t bytes, FlareProvenance provenance) override {
+    if (!render_flare_) throw std::logic_error("mtvu flare GIF without an ordered consumer");
+    gt4::perf::Scope drain(gt4::perf::Category::gs_drain);
+    render_flare_(data, static_cast<std::uint32_t>(bytes / 16), provenance);
+  }
   // The runtime synchronises GIF, VBlank and privileged operations instead of journaling them (section 5.3).
   void gif_reset() override { throw std::logic_error("mtvu journal GIF reset is not used"); }
   void vertex_reset() override { throw std::logic_error("mtvu journal vertex reset is not used"); }
@@ -87,6 +95,7 @@ class DonorSink final : public GsSink {
 
  private:
   void (*render_)(int, const std::uint8_t *, std::uint32_t);
+  void (*render_flare_)(const std::uint8_t *, std::uint32_t, FlareProvenance) = nullptr;
   void (*privileged_)(std::uint32_t, std::uint64_t) = nullptr;
   bool (*post_vsync_)() = nullptr;
   void (*post_readback_)(std::uint32_t) = nullptr;
@@ -489,6 +498,7 @@ void start(const Settings &settings, const Donor &donor) {
   r.input = std::make_unique<SpscByteRing>(kInputBytes, r.input_bell);
   r.output = std::make_unique<SpscByteRing>(kOutputBytes, r.output_bell);
   r.sink = std::make_unique<DonorSink>(donor.render_gs, donor.post_vsync);
+  r.sink->set_flare_consumer(donor.render_flare_gif);
   r.sink->set_privileged_consumer(r.ordered_privileged);
   r.sink->set_readback_consumer(r.download.post_readback);
   r.journal = std::make_unique<EeJournal>(*r.input, *r.output, r.input_bell, r.output_bell, *r.sink);
@@ -928,6 +938,10 @@ void vblank_sync() {
 }
 
 void worker_gif(int path, const std::uint8_t *data, std::uint32_t qwc) {
+  worker_gif_with_flare(path, data, qwc, {});
+}
+
+void worker_gif_with_flare(int path, const std::uint8_t *data, std::uint32_t qwc, FlareProvenance provenance) {
   Runtime &r = rt();
   if (!t_on_worker) throw std::logic_error("mtvu worker_gif called off the worker thread");
   if (qwc == 0) return;
@@ -947,7 +961,12 @@ void worker_gif(int path, const std::uint8_t *data, std::uint32_t qwc) {
     }
   }
   gt4::perf::Scope output(gt4::perf::Category::mtvu_output);
-  r.worker_end->emit_gif(static_cast<std::uint8_t>(path), r.worker_job, data, static_cast<std::size_t>(qwc) * 16);
+  const auto bytes = static_cast<std::size_t>(qwc) * 16;
+  if (path == 1 && provenance.generation != 0 && !r.direct && r.donor.render_flare_gif) {
+    r.worker_end->emit_flare_gif(r.worker_job, data, bytes, provenance);
+  } else {
+    r.worker_end->emit_gif(static_cast<std::uint8_t>(path), r.worker_job, data, bytes);
+  }
 }
 
 void stop() {

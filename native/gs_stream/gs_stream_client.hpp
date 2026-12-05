@@ -53,6 +53,11 @@ bool stream_renderer();
 // One accepted GIF chunk of `path`, in acceptance order (the gif render point, after the MTVU journal drain).
 // Returns stream_renderer(): when true the caller does not run the donor GS front end for this chunk.
 bool on_gif_render(int path, const std::uint8_t *data, std::uint32_t qwc);
+// Accurate-reply diagnostic tagging. Render through the existing GIF walker so signal handling is preserved.
+bool flare_gif_tags_available();
+void render_tagged_flare_gif(void (*render)(int, const std::uint8_t *, std::uint32_t),
+                             const std::uint8_t *data, std::uint32_t qwc,
+                             std::uint32_t generation, std::uint16_t pixel);
 // Privileged GS register write (the donor keeps its own copy for CSR/IMR/SIGLBLID reads).
 void on_privileged_write(std::uint32_t address, std::uint64_t value);
 

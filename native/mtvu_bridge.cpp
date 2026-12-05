@@ -1,6 +1,7 @@
 // TASK-011 step 2: binds the donor VIF1, GIF and VU1 entry points to gt4::mtvu (slice170 capsule only).
 // Built into ps2runtime_vulkan together with the --mtvu capsule (scripts/prepare_perf_runtime.py --mtvu).
 #include "mtvu_runtime.hpp"
+#include "mtvu_journal.hpp"
 
 #include "gs/gif.hpp"
 #include "gs/gs.hpp"
@@ -36,6 +37,10 @@ void apply_signal(std::uint32_t reg, std::uint64_t value) { ps2::gs::signal(reg,
 std::uint64_t vif1_state_hash(bool worker_side) { return ps2::vif::verify_hash(worker_side); }
 
 #ifdef GT4_GS_STREAM_CLIENT
+void render_flare_gif(const std::uint8_t *data, std::uint32_t qwc, FlareProvenance provenance) {
+  gt4::gs_stream::render_tagged_flare_gif(render_gs, data, qwc, provenance.generation, provenance.pixel);
+}
+
 // TASK-084 step 3: posts the VSYNC the client held at the guest VBlank, from the journal drain.
 bool post_vsync() { return gt4::gs_stream::post_pending_vsync(); }
 
@@ -71,6 +76,7 @@ void start_with_donor(const Settings &settings) {
     // TASK-084 step 3: the VSYNC becomes a journal entry after the frame's VU1 output (GT4_MTVU_VBLANK_JOURNAL).
     gt4::gs_stream::set_vsync_deferral(vblank_journal_active(settings));
     donor.post_vsync = &post_vsync;
+    if (gt4::gs_stream::flare_gif_tags_available()) donor.render_flare_gif = &render_flare_gif;
     // TASK-116 step 1: the local flare readback (Performance mode) and the journal services it needs.
     gt4::mtvu::set_download_ordering({&defer_download, &post_readback});
     gt4::gs_stream::set_readback_journal({&gt4::mtvu::queue_readback, &gt4::mtvu::drain_download});
