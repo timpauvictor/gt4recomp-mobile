@@ -30,6 +30,11 @@ matched all 124 frames, and the full-visibility control changed
 replays and one GPU replay matched all 1,905 sampled Motegi
 race clocks and dynamics digests. The snapshot differed only
 in the substituted visibility buffer.
+The Android EE producer trace is now generated from pinned
+inputs through a default-off CMake option. The Release APK
+reproduced 120 tagged accurate replies and 1,360 consumer
+coordinates at 2x on the Retroid. VIF/VU provenance and ordered
+GPU substitution still need tracked integration.
 
 Two warm Motegi pairs favored the no-wait flare probe, which also
 hides the effect. Most game-side inputs for the faithful trial

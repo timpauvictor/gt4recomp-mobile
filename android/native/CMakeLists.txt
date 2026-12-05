@@ -42,6 +42,7 @@ set(GT4_HW_SHADER_CPP_DIR "" CACHE PATH "CoreGS 2.0 shaders embedded as C++ (<Wi
 set(GT4_VULKAN_INCLUDE "" CACHE PATH "Khronos Vulkan headers (the Windows build's Vulkan SDK Include folder)")
 set(GT4_SDL3_ANDROID_AAR_DIR "" CACHE PATH "Unpacked SDL3 3.4.18 AAR (private/tooling/sdl3-3.4.18-android/aar)")
 set(GT4_PYTHON "" CACHE FILEPATH "Host Python for scripts/prepare_fast_headers.py")
+option(GT4_ANDROID_FLARE_PRODUCER_TRACE "Build the pinned v2.00 Android accurate-FIFO flare trace" OFF)
 foreach(required IN ITEMS GT4_ASSETS_ROOT GT4_EE_UNITS_DIR GT4_PORT_DIR GT4_PERF_RUNTIME_SOURCE GT4_LICENSE_GUARD_SOURCE
                           GT4_MEMCARD_RUNTIME_SOURCE GT4_IPU_RUNTIME_SOURCE GT4_SPU2_RUNTIME_SOURCE GT4_VU1_GENERATED_DIR
                           GT4_VU0_GENERATED_DIR GT4_HW_SHADER_CPP_DIR GT4_VULKAN_INCLUDE GT4_SDL3_ANDROID_AAR_DIR GT4_PYTHON)
@@ -182,8 +183,27 @@ if(NOT fast_headers_result EQUAL 0)
 endif()
 
 # ---- The game: translated EE code ----------------------------------------------------------------------------------
+if(GT4_ANDROID_FLARE_PRODUCER_TRACE)
+    if(NOT GT4_TARGET STREQUAL "v200")
+        message(FATAL_ERROR "GT4_ANDROID_FLARE_PRODUCER_TRACE requires GT4_TARGET=v200")
+    endif()
+    set(flare_pin "${GT4_ROOT}/docs/inputs/android-v200-flare-trace.json")
+    set(flare_generator "${GT4_ROOT}/scripts/prepare_android_flare_trace.py")
+    set(flare_source "${GT4_EE_UNITS_DIR}/unit_00E5.cpp")
+    set(flare_unit "${CMAKE_BINARY_DIR}/flare_trace/unit_00E5.cpp")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${flare_pin}" "${flare_generator}" "${flare_source}")
+    execute_process(COMMAND "${GT4_PYTHON}" -I "${flare_generator}" "${flare_pin}" "${flare_source}" "${flare_unit}"
+                    COMMAND_ERROR_IS_FATAL ANY)
+    file(SHA256 "${flare_unit}" flare_unit_hash)
+    message(STATUS "Android accurate-FIFO flare trace unit SHA-256: ${flare_unit_hash}")
+    list(REMOVE_ITEM ee_unit_sources "${flare_source}")
+    list(APPEND ee_unit_sources "${flare_unit}")
+endif()
 add_library(ps2game STATIC ${ee_unit_sources})
 target_include_directories(ps2game PRIVATE "${GT4_FAST_HEADERS_DIR}" "${GT4_EE_UNITS_DIR}" "${DONOR}/runtime/include")
+if(GT4_ANDROID_FLARE_PRODUCER_TRACE)
+    target_include_directories(ps2game PRIVATE "${NATIVE}" "${CMAKE_CURRENT_SOURCE_DIR}")
+endif()
 target_compile_options(ps2game PRIVATE -Wno-unused-label -Wno-unused-variable -Wno-unused-but-set-variable)
 
 # ---- Native libraries (same split and definitions as native/CMakeLists.txt) ----------------------------------------
