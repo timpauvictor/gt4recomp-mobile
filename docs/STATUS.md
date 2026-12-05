@@ -9,8 +9,11 @@ with the unchanged shader matched the empty-draw control on all
 control matched 244 frames and 55 ordinary FIFO replies with
 the GPU-only setting off and on. Original VU tracing confirmed
 empty GIF tags for 62 naturally zero samples as well as the
-forced-zero branch. Direct original VU frame parity, another
-flare-active scene and broader mixed FIFO identity are open.
+forced-zero branch. A same-input VU comparison matched all
+4,080 visible packet outputs exactly and all 16 natural-zero
+cases semantically. A paired original-packet frame replay,
+another flare-active scene and broader mixed FIFO identity
+are open.
 
 Two warm Motegi pairs favored the no-wait flare probe, which also
 hides the effect. Most game-side inputs for the faithful trial
