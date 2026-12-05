@@ -294,11 +294,38 @@ void GSTextureCache::ReadbackAll()
 	}
 }
 
+#ifdef __ANDROID__
+namespace {
+thread_local u32 s_flare_read_generation;
+}
+
+void GSTextureCache::BeginFlareRead(u32 generation)
+{
+	s_flare_read_generation = generation;
+}
+
+const GSTexture* GSTextureCache::FindFlareVisibility(u32 generation, u32 pixel) const
+{
+	const FlareVisibility& entry = m_flare_visibility[generation % m_flare_visibility.size()];
+	return entry.generation == generation && pixel < entry.width ? entry.texture : nullptr;
+}
+#endif
+
 void GSTextureCache::RemoveAll(bool sources, bool targets, bool hash_cache)
 {
 	InvalidateTemporaryZ();
 	if (targets)
+	{
 		DiscardPendingDownloads();
+#ifdef __ANDROID__
+		for (FlareVisibility& entry : m_flare_visibility)
+		{
+			if (entry.texture)
+				g_gs_device->Recycle(entry.texture);
+			entry = {};
+		}
+#endif
+	}
 
 	if (sources || targets)
 	{
@@ -8481,6 +8508,9 @@ void GSTextureCache::Read(Target* t, const GSVector4i& r, bool force_synchronous
 	}
 #endif
 
+#ifdef __ANDROID__
+	FlareVisibility* retained = nullptr;
+#endif
 	if (direct_read)
 	{
 		dltex->get()->CopyFromTexture(drc, t->m_texture, r, 0, true);
@@ -8492,7 +8522,20 @@ void GSTextureCache::Read(Target* t, const GSVector4i& r, bool force_synchronous
 		{
 			g_gs_device->StretchRect(t->m_texture, src, tmp, GSVector4(drc), ps_shader, Nearest);
 			dltex->get()->CopyFromTexture(drc, tmp, drc, 0, true);
-			g_gs_device->Recycle(tmp);
+#ifdef __ANDROID__
+			if (s_flare_read_generation != 0 && !asynchronous && !is_depth &&
+				TEX0.PSM == PSMCT32 && ps_shader == ShaderConvert::COPY && t->m_scale == 2.0f &&
+				r.left == 0 && r.top == 0 && r.width() <= 64 && r.height() == 1 &&
+				(write_mask & 0xffu) == 0xffu)
+			{
+				retained = &m_flare_visibility[s_flare_read_generation % m_flare_visibility.size()];
+				if (retained->texture)
+					g_gs_device->Recycle(retained->texture);
+				*retained = {tmp, s_flare_read_generation, static_cast<u32>(r.width())};
+			}
+			else
+#endif
+				g_gs_device->Recycle(tmp);
 		}
 		else
 		{
@@ -8514,6 +8557,19 @@ void GSTextureCache::Read(Target* t, const GSVector4i& r, bool force_synchronous
 		return;
 
 #ifdef __ANDROID__
+	if (retained)
+	{
+		const u8* pixels = dltex->get()->GetMapPointer();
+		u64 hash = 0xCBF29CE484222325ull;
+		for (u32 x = 0; x < retained->width; ++x)
+		{
+			hash ^= pixels[x * 4];
+			hash *= 0x100000001B3ull;
+		}
+		__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
+			"gs_flare_snapshot generation=%u width=%u red_fnv=%016" PRIx64,
+			retained->generation, retained->width, static_cast<uint64_t>(hash));
+	}
 	if (have_small_2x_pixels)
 	{
 		const size_t byte_count = static_cast<size_t>(r.width()) * sizeof(u32);

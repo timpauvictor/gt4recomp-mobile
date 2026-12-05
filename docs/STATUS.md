@@ -12,8 +12,9 @@ replaced the long effect packets with 1-qword packets. The
 renderer queue matched the live VU tags on 2,706 PATH1 packets.
 The GPU conversion region covered every traced sample. The GS
 parser verified 2,712 tagged packets and showed visible flare
-geometry shares draw batches. Per-vertex GPU visibility and the
-timing trial are pending.
+geometry shares draw batches. The retained 2x GPU rows matched
+all 120 reference FIFO red-channel rows. Per-vertex GPU sampling
+and the timing trial are pending.
 Both broad draw omissions failed output
 parity. The deferred-clear prototype matched full GS memory on
 two fixed captures and reduced renderer-thread CPU time by about

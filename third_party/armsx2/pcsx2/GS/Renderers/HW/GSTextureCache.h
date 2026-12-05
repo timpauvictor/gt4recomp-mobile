@@ -30,6 +30,10 @@ class GSTextureCache
 {
 public:
 	friend GSHwHack;
+#ifdef __ANDROID__
+	static void BeginFlareRead(u32 generation);
+	const GSTexture* FindFlareVisibility(u32 generation, u32 pixel) const;
+#endif
 
 	enum
 	{
@@ -588,6 +592,14 @@ protected:
 	std::unique_ptr<GSDownloadTexture> m_color_download_texture;
 #ifdef __ANDROID__
 	std::unique_ptr<GSDownloadTexture> m_small_2x_download_texture;
+	struct FlareVisibility
+	{
+		GSTexture* texture = nullptr;
+		u32 generation = 0;
+		u32 width = 0;
+	};
+	// GS-thread owned, with exact generation checks on slot reuse.
+	std::array<FlareVisibility, 8> m_flare_visibility{};
 #endif
 	std::unique_ptr<GSDownloadTexture> m_uint16_download_texture;
 	std::unique_ptr<GSDownloadTexture> m_uint32_download_texture;

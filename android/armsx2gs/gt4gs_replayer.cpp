@@ -13,6 +13,7 @@
 
 #include "GS.h"
 #include "GS/GS.h"
+#include "GS/Renderers/HW/GSTextureCache.h"
 #include "GS/GSDumpBundle.h"
 #include "GS/Renderers/Vulkan/GSVulkanWaitTiming.h"
 #include "GSDumpReplayer.h"
@@ -368,7 +369,29 @@ bool DoReadFifo(const Record &record) {
   const u64 trace_begin = GSVulkanWaitTiming::Enabled() ? GSVulkanWaitTiming::MonotonicNanoseconds() : 0;
   const u64 setup_ns = s_readback_setup_ns;
   s_readback_setup_ns = 0;
+  const bool snapshot = read.reserved != 0 && read.qwords == kTracedFifoQwords &&
+                        std::getenv("GT4_FLARE_GPU_SNAPSHOT") != nullptr;
+  if (snapshot) {
+    const u32 generation = read.reserved;
+    MTGS::RunOnGSThread([generation]() { GSTextureCache::BeginFlareRead(generation); });
+  }
   MTGS::InitAndReadFIFO(s_readback_buffer.data(), read.qwords);
+  if (snapshot) {
+    MTGS::RunOnGSThread([]() { GSTextureCache::BeginFlareRead(0); });
+    // Encode the candidate row lengths in one log record.
+    std::string prefixes;
+    prefixes.reserve(64 * 16);
+    constexpr char hex[] = "0123456789abcdef";
+    u64 hash = 0xCBF29CE484222325ull;
+    for (u32 x = 0; x < 64; ++x) {
+      hash ^= s_readback_buffer[x * 4];
+      hash *= 0x100000001B3ull;
+      for (int shift = 60; shift >= 0; shift -= 4)
+        prefixes += hex[(hash >> shift) & 0xFu];
+    }
+    __android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
+                        "gs_flare_reply_prefix generation=%u red_fnv=%s", read.reserved, prefixes.c_str());
+  }
   if (read.reserved != 0 && read.qwords == kTracedFifoQwords) {
     const std::string hash = SHA256Digest::HashHex(s_readback_buffer.data(), static_cast<size_t>(bytes));
     __android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",

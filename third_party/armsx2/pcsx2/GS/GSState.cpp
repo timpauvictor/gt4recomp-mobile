@@ -7,6 +7,7 @@
 #include "GS/Renderers/Common/GSFastStencilShadow.h"
 #ifdef __ANDROID__
 #include "GS/Renderers/Vulkan/GSVulkanGPUFrameTiming.h"
+#include "GS/Renderers/HW/GSTextureCache.h"
 #include <optional>
 #endif
 #include "GS/GSSpriteCover.h"
@@ -4040,6 +4041,13 @@ thread_local FlarePacketTrace s_flare_packet_trace;
 void GSBeginFlarePacketTrace(u32 generation, u32 pixel, u32 qwords)
 {
 	s_flare_packet_trace = {generation, pixel, qwords, 0};
+	if (generation != 0 && std::getenv("GT4_FLARE_GPU_SNAPSHOT") != nullptr)
+	{
+		const bool found = g_texture_cache && g_texture_cache->FindFlareVisibility(generation, pixel);
+		__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
+			"gs_flare_snapshot_lookup generation=%u pixel=%u found=%u",
+			generation, pixel, static_cast<unsigned>(found));
+	}
 }
 #endif
 
