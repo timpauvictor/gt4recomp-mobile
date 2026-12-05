@@ -253,3 +253,56 @@ Diagnostic APK SHA-256
 Logs, summaries and screenshots are under ignored
 `private/retroid-evidence/bspec-research/motegi-fifo-first-use/`
 in `default-view/` and `opening-b/`.
+
+### Motegi icon DMA completion and cost split
+
+Confirmed by static inspection of the pinned v2.00 translation.
+`CarIconMaker::render` reads the destination pointers at
+`0x00393BF0` and `0x00393C48`. Its wrapper passes each pointer
+to the display-list builder at `0x004A5178`, which writes the
+reverse DMA descriptor and trailer. Reading the pointers at
+these sites gives no evidence of earlier reads of the pixels.
+
+The guest handler at `0x004AB930` switches VIF1 and the GS bus
+to receive, loads the descriptor's address and size into D1
+MADR and QWC, and starts reverse DMA at D1 CHCR. The runtime
+`run_normal(1)` waits for `gs::read_image` before clearing
+CHCR.STR and raising D1 completion. The guest completion path
+at `0x004AB9C0` can invoke a descriptor callback, restores
+BUSDIR and VIF1 direction, then starts the forward VIF1 and
+GIF chains. The audited handler is in `unit_00EA.cpp`,
+SHA-256 `6a5a927541b230584719b8d73c67bfc37f15b7c7ede9d11c152855a43dd1d3aa`.
+The reverse transfer and its interrupt therefore sit on the
+render chain's critical path even when the upload is deferred.
+Whether any callback or other EE path reads the pixel range
+before GIF DMA remains unknown.
+
+The renderer telemetry already captured for the first-use
+experiment breaks down as follows. These are sums across 12
+icon replies per burst, excluding thumbnails. The queue and
+download phases are parts of FIFO wall time.
+
+| View | Burst | FIFO wall time | Queue to service | Download phase | Forced submissions |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Live View | First | 85.18 ms | 55.96 ms | 24.82 ms | 16 |
+| Live View | Second | 33.16 ms | 10.44 ms | 20.72 ms | 16 |
+| Race Monitor run | First | 86.33 ms | 59.37 ms | 22.97 ms | 16 |
+| Race Monitor run | Second | 45.55 ms | 22.57 ms | 20.75 ms | 16 |
+
+These are instrumented runs at 2×. The first burst predates
+the view switch in both runs. Roughly two thirds of its FIFO
+wall time was already spent waiting to enter renderer service.
+Optimizing only the measured download phase could recover at
+most 23–25 ms of that first burst at the measured queue time.
+The second burst leaves more room for download improvements
+as a fraction of its cost.
+
+For a completion-preserving experiment, keep the current
+guest interrupt and descriptor order and capture each source
+at its original GS command position. Measure the render work
+ahead of the reply separately from the final copy. An early
+acknowledgment experiment would additionally need a trace of
+the first EE loads through the direct and aliased RAM paths,
+coverage of other DMA readers, and a check that all relevant
+completion callbacks see the expected bytes. The static
+audit alone does not establish those conditions.

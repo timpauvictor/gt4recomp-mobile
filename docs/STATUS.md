@@ -23,10 +23,13 @@ and two thumbnail reads to their pinned guest producers. At
 the GS, TRXDIR preceded FIFO service by only 8–51 µs, after
 the guest had begun waiting. Race Monitor directly uploaded
 seven unchanged icon buffers about 10.5 seconds after the
-second burst. Earlier CPU reads remain unmeasured, so exact
-submission batching remains open.
+second burst. The guest uses the reverse DMA completion
+interrupt to restore the bus and resume its render chains.
+Earlier CPU reads remain unmeasured. The first burst spent
+56–59 ms queued and 23–25 ms in the download phase.
 [FIFO provenance and timing](journal/2026-12-05-retroid-performance-scratchpad.md#motegi-fifo-producers-and-early-copy-timing)
 [First direct DMA use](journal/2026-12-05-retroid-performance-scratchpad.md#motegi-first-direct-dma-use)
+[Guest completion and cost split](journal/2026-12-05-retroid-performance-scratchpad.md#motegi-icon-dma-completion-and-cost-split)
 
 ## Retroid 2x experiment results (2026-12-04)
 
