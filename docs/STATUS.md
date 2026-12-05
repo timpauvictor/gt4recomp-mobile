@@ -1,8 +1,9 @@
 ## Retroid 2x experiments underway (2026-12-04)
 
 Two warm Motegi pairs favored the no-wait flare probe, which also
-hides the effect. The faithful trial awaits the pinned Android
-game-build inputs. Both broad draw omissions failed output
+hides the effect. Most game-side inputs for the faithful trial
+were regenerated and verified. A separately pinned recovery build
+is compiling because the original Android host entry is missing. Both broad draw omissions failed output
 parity. The deferred-clear prototype matched full GS memory on
 two fixed captures and reduced renderer-thread CPU time by about
 2.3% in the paired Motegi replay. Live Motegi pacing was mixed
