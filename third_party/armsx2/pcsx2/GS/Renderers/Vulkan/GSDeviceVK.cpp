@@ -8984,6 +8984,42 @@ void GSDeviceVK::SetGameIdentity(const std::string& serial, u32 crc)
 	if (!g_vulkan_shader_cache)
 		return;
 	g_vulkan_shader_cache->SetGame(serial, crc);
+#ifdef __ANDROID__
+	const char* motegi_prewarm = std::getenv("GT4_VULKAN_MOTEGI_PREWARM");
+	if (motegi_prewarm && std::strcmp(motegi_prewarm, "1") == 0 && serial == "SCUS-97328" &&
+		GSConfig.UpscaleMultiplier == 2.0f && !GSConfig.DisableShaderCache && m_try_hybrid_tfx &&
+		std::string_view(m_device_properties.deviceName).starts_with("Mali-G77"))
+	{
+		struct OpeningPipeline { u64 ps_hi; u64 ps_lo; u32 flags; u32 blend; u8 vs; u8 depth; u8 color_mask; };
+		static constexpr OpeningPipeline opening_pipelines[] = {
+#include "GS/Renderers/Vulkan/GSMotegiOpeningPipelines.inl"
+		};
+		const auto begin = Common::Timer::GetCurrentValue();
+		u32 built = 0;
+		for (const auto& entry : opening_pipelines)
+		{
+			PipelineSelector key;
+			key.ps.key_hi = entry.ps_hi;
+			key.ps.key_lo = entry.ps_lo;
+			key.key = entry.flags;
+			key.bs.key = entry.blend;
+			key.vs.key = entry.vs;
+			key.dss.key = entry.depth;
+			key.cms.key = entry.color_mask;
+			if (!IsLoadableTFXKey(key) || m_tfx_pipelines.find(key) != m_tfx_pipelines.end())
+				continue;
+			if (VkPipeline pipeline = CreateTFXPipeline(key); pipeline != VK_NULL_HANDLE)
+			{
+				m_tfx_pipelines.emplace(key, pipeline);
+				++built;
+			}
+		}
+		__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
+			"vk_motegi_startup_prewarm built=%u requested=%zu begin_ns=%" PRIu64 " end_ns=%" PRIu64,
+			built, std::size(opening_pipelines), static_cast<uint64_t>(begin),
+			static_cast<uint64_t>(Common::Timer::GetCurrentValue()));
+	}
+#endif
 	if (!GSConfig.PrecompilePipelines || GSConfig.DisableShaderCache || serial.empty())
 		return;
 

@@ -146,3 +146,32 @@ Evidence, the selector list and runner are under ignored
 The checked-in change adds opt-in timing and analysis. The private
 prototype has no automatic track selection or cross-track parity
 coverage and is separate from the installed play build.
+
+## Automatic prewarm in the play build
+
+At the owner's request, enabled the 36-pipeline Motegi set in
+GT4-dev. The Android opt-in prepares the exact selectors when the
+NTSC-U game identity is set at startup on the Mali-G77, with 2×
+and hybrid fallback enabled. Startup makes the set available without
+the private harness's track-loading signal. The setting is off by
+default elsewhere.
+
+The automatic build prepared all 36 variants in 100.604 ms at
+startup. In its 2× Motegi run, the 512-qword-associated gap was
+49.984 ms. The worst gap was an 83.301 ms interval overlapping
+the 256/768-qword FIFO burst. There were 18 gaps over 20 ms
+and five SPIR-V misses in the first 12 seconds. This single
+automatic-build run does not show a lower total late-gap count.
+
+The next target is the remaining FIFO burst. Its observed
+local-to-host sources include 64×32 and 96×64 PSMCT24 regions.
+The 512-qword read is a separate 64×64 PSMCT24 transfer.
+Identify what consumes these bytes and how soon, then test an
+earlier GPU copy at an ordered point while preserving exact
+FIFO replies. Keep these transfers separate from flare visibility.
+
+Installed and verified APK SHA-256
+`362294d78ffe8428ea292d53bc0361569f64db3d0c7bf4cdc848459630eb82d1`
+with 2×, hybrid fallback and full-session GPU flares intact.
+Evidence is in ignored
+`private/retroid-evidence/bspec-research/motegi-opening-play/`.

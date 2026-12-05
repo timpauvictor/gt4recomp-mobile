@@ -12,8 +12,10 @@ The Motegi opening study traced the worst 100–117 ms gaps to
 windows with 55–65 ms of synchronous Vulkan pipeline creation
 and a 512-qword FIFO read. Prewarming 36 shared selectors during
 loading reduced the worst gap from 99.97 ms to 66.64 ms in two
-treatments. The late-gap count did not improve. The private
-prototype was removed after testing and the play build restored.
+treatments. The late-gap count did not improve. The owner's play build now
+prepares the same 36 selectors at startup. In its verification
+run the worst gap was 83.3 ms and overlapped 256-/768-qword
+readbacks. The installed APK and profile were verified.
 [Opening timing and prewarm trial](journal/2026-12-05-retroid-performance-scratchpad.md#motegi-opening-hitch-attribution-and-prewarm-trial)
 
 ## Retroid 2x experiment results (2026-12-04)
