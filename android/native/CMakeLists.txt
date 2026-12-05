@@ -311,6 +311,28 @@ list(APPEND RUNTIME_FILES "${GT4_MEMCARD_RUNTIME_SOURCE}/sio2.cpp" "${GT4_IPU_RU
 foreach(source IN LISTS perf_sources)
     list(APPEND RUNTIME_FILES "${GT4_PERF_RUNTIME_SOURCE}/${source}")
 endforeach()
+if(GT4_ANDROID_FLARE_PRODUCER_TRACE)
+    # The original capsule was verified above. Instrument only the build-local copy.
+    set(fifo_dmac_source "${GT4_PERF_RUNTIME_SOURCE}/dmac.cpp")
+    file(READ "${fifo_dmac_source}" fifo_dmac_text)
+    set(fifo_dmac_anchor "    const std::uint8_t *data = source(address);")
+    string(REPLACE "${fifo_dmac_anchor}" "" fifo_dmac_without "${fifo_dmac_text}")
+    string(LENGTH "${fifo_dmac_text}" fifo_dmac_length)
+    string(LENGTH "${fifo_dmac_without}" fifo_dmac_without_length)
+    string(LENGTH "${fifo_dmac_anchor}" fifo_dmac_anchor_length)
+    math(EXPR fifo_dmac_match_bytes "${fifo_dmac_length} - ${fifo_dmac_without_length}")
+    if(NOT fifo_dmac_match_bytes EQUAL fifo_dmac_anchor_length)
+        message(FATAL_ERROR "Pinned dmac capsule must have one outbound FIFO observer anchor")
+    endif()
+    string(REPLACE "${fifo_dmac_anchor}"
+           "${fifo_dmac_anchor}\n    gt4::gs_stream::trace_fifo_dma_source(ch, data, bytes < room ? bytes : room);"
+           fifo_dmac_text "${fifo_dmac_text}")
+    string(PREPEND fifo_dmac_text "#include \"gs_stream/gs_stream_client.hpp\"\n")
+    set(fifo_dmac_copy "${CMAKE_BINARY_DIR}/fifo_trace/dmac.cpp")
+    file(WRITE "${fifo_dmac_copy}" "${fifo_dmac_text}")
+    list(REMOVE_ITEM RUNTIME_FILES "${fifo_dmac_source}")
+    list(APPEND RUNTIME_FILES "${fifo_dmac_copy}")
+endif()
 # TASK-100 S7b, wired for Android by TASK-180b: a Spec II runtime capsule also carries the IOP reboot rule
 # (donor runtime/src/iop/sif.cpp, scripts/spec2_iop_overlay.inc). native/CMakeLists.txt has spliced it since S7b; this
 # build did not, so libgt4spec2.so shipped with the donor's synchronous FILEIO server. The game then reboots the IOP

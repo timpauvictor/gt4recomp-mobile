@@ -16,6 +16,8 @@ def join_reads(lines, pid):
     producers = defaultdict(list)
     guests = []
     setups = []
+    watches = {}
+    watch_events = {}
     for line in lines:
         record = MONOTONIC_LOG.match(line)
         if not record or int(record[3]) != pid:
@@ -25,7 +27,15 @@ def join_reads(lines, pid):
             fields = dict(field.split("=", 1) for field in payload.split())
             setups.append({key: int(value) for key, value in fields.items()})
             continue
-        if record[4] != "GT4Recomp-game" or event not in ("gt4_fifo_wrapper", "gt4_fifo_producer", "gt4_fifo_guest"):
+        if record[4] != "GT4Recomp-game":
+            continue
+        if event in ("gt4_fifo_first_dma", "gt4_fifo_watch_replaced", "gt4_fifo_watch_evicted"):
+            fields = dict(field.split("=", 1) for field in payload.split())
+            if fields["id"] in watch_events:
+                raise ValueError(f"Duplicate first-use outcome for watch {fields['id']}")
+            watch_events[fields["id"]] = (event, fields)
+            continue
+        if event not in ("gt4_fifo_wrapper", "gt4_fifo_producer", "gt4_fifo_guest", "gt4_fifo_watch"):
             continue
         fields = dict(field.split("=", 1) for field in payload.split())
         destination = fields["dst"]
@@ -34,6 +44,8 @@ def join_reads(lines, pid):
         elif event == "gt4_fifo_producer":
             fields["wrapper_caller"] = wrappers.pop(destination, None) if fields["caller"] == "00105a50" else None
             producers[destination].append(fields)
+        elif event == "gt4_fifo_watch":
+            watches[(destination, fields["end_ns"])] = fields["id"]
         else:
             guests.append(fields)
 
@@ -61,7 +73,14 @@ def join_reads(lines, pid):
         producer = next((row for row in reversed(producers[guest["dst"]])
                          if int(row["time_ns"]) <= begin and all(
                              int(row[key]) == source.get(key) for key in ("sbp", "width", "height"))), None)
-        joined.append({"guest": guest, "renderer": transfer, "producer": producer, "gs_setup": setup})
+        entry = {"guest": guest, "renderer": transfer, "producer": producer, "gs_setup": setup}
+        watch = watches.get((guest["dst"], guest["end_ns"]))
+        if watch is not None:
+            status, fields = watch_events.get(watch, ("unobserved", {}))
+            entry["first_dma"] = {"status": status, **fields}
+            if status == "gt4_fifo_first_dma":
+                entry["first_dma"]["after_reply_ns"] = int(fields["time_ns"]) - end
+        joined.append(entry)
     return joined
 
 

@@ -219,3 +219,37 @@ and profile. Diagnostic APK SHA-256
 `87200847a79fb0c3bed0cfc44973bd05411e62b04f3fd2d94786e754270f29c3`.
 Raw log and `provenance.json` are in ignored
 `private/retroid-evidence/bspec-research/motegi-fifo-lead/opening-a/`.
+
+### Motegi first direct DMA use
+
+Two 24-second Mustang B-Spec runs at 2× used the same diagnostic
+APK, startup prewarm, hybrid shader fallback and full-session
+GPU flares. The first retained Live View (run-fwhizk9v). The second
+opened Race Monitor seven seconds after the race view appeared
+(run-fb0p0_9u). The final screenshot shows all six side-view icons
+and the selected Mustang's larger image.
+
+Confirmed. Both runs recorded two bursts of 12 icon replies.
+The second burst replaced the first burst's watched buffers
+without an observed direct DMA read. Live View had no matching
+direct DMA reads during the capture. Race Monitor uploaded all
+six 64×32 buffers and one 96×64 buffer through GIF DMA, with
+full buffer coverage and bytes identical to the FIFO replies.
+The first of the seven uploads started 10.478 seconds after the
+last reply in the second burst. Individual reply-to-upload gaps
+were 10.478–10.555 seconds. No thumbnail upload matched.
+
+The probe watches the first overlapping outbound DMA source.
+It cannot observe ordinary EE loads or copies through another
+buffer. The gap establishes when these exact bytes reached GIF
+DMA in this run. Safe deferral requires establishing whether
+the EE consumes each destination or depends on DMA completion
+before then. The experiment changed no FIFO completion behavior
+and measured no batching speedup.
+
+The runner restored and verified the play APK and profile.
+Diagnostic APK SHA-256
+`fe49b7e18b67113ceaa152637da1458a260e6853eeff0471d0ab4e13c197a074`.
+Logs, summaries and screenshots are under ignored
+`private/retroid-evidence/bspec-research/motegi-fifo-first-use/`
+in `default-view/` and `opening-b/`.

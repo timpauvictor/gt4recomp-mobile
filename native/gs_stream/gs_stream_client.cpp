@@ -1491,15 +1491,76 @@ std::string format_frame_summary(const FrameCosts &costs) {
   return line;
 }
 
+#ifdef __ANDROID__
+namespace {
+struct FifoWatch {
+  std::uint64_t id;
+  std::uint32_t address;
+  std::vector<std::uint8_t> pixels;
+};
+thread_local std::vector<FifoWatch> fifo_watches;
+thread_local std::uint64_t next_fifo_watch = 0;
+
+bool fifo_first_use_enabled() {
+  static const bool enabled = std::getenv("GT4_FIFO_FIRST_USE_TRACE") != nullptr;
+  return enabled;
+}
+
+long long fifo_time_ns() {
+  using namespace std::chrono;
+  return duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();
+}
+
+void watch_fifo_reply(const std::uint8_t *data, std::uint32_t qwords, long long end) {
+  const auto address = guest_address(data);
+  const auto size = static_cast<std::size_t>(qwords) * 16;
+  if (!address || size > g_guest_ram_size - address) return;
+  std::erase_if(fifo_watches, [address, size](const FifoWatch &watch) {
+    if (watch.address >= address + size || address >= watch.address + watch.pixels.size()) return false;
+    std::fprintf(stderr, "gt4_fifo_watch_replaced id=%llu\n", static_cast<unsigned long long>(watch.id));
+    return true;
+  });
+  constexpr std::size_t maximum_open_watches = 64;
+  if (fifo_watches.size() == maximum_open_watches) {
+    std::fprintf(stderr, "gt4_fifo_watch_evicted id=%llu\n",
+                 static_cast<unsigned long long>(fifo_watches.front().id));
+    fifo_watches.erase(fifo_watches.begin());
+  }
+  const auto id = ++next_fifo_watch;
+  fifo_watches.push_back({id, address, {data, data + size}});
+  std::fprintf(stderr, "gt4_fifo_watch id=%llu dst=%08x qwords=%u end_ns=%lld\n",
+               static_cast<unsigned long long>(id), address, qwords, end);
+}
+}  // namespace
+
+void trace_fifo_dma_source(int channel, const std::uint8_t *source, std::size_t bytes) {
+  if (!fifo_first_use_enabled() || fifo_watches.empty() || bytes == 0) return;
+  const auto address = guest_address(source);
+  if (!address || bytes > g_guest_ram_size - address) return;
+  std::erase_if(fifo_watches, [=](const FifoWatch &watch) {
+    const auto first = std::max(address, watch.address);
+    const auto last = std::min(address + bytes, watch.address + watch.pixels.size());
+    if (last <= first) return false;
+    const auto now = fifo_time_ns();
+    const bool exact = std::memcmp(source + (first - address), watch.pixels.data() + (first - watch.address),
+                                   last - first) == 0;
+    std::fprintf(stderr, "gt4_fifo_first_dma id=%llu channel=%d source=%08x overlap=%zu exact=%u time_ns=%lld\n",
+                 static_cast<unsigned long long>(watch.id), channel, address, last - first,
+                 static_cast<unsigned>(exact), now);
+    return true;
+  });
+}
+#endif
+
 bool read_fifo(std::uint8_t *data, std::uint32_t qwords) {
   if (const InProcessSink *sink = hw_sink()) {
 #ifdef __ANDROID__
     static const bool trace = std::getenv("GT4_GS_FIFO_DIGEST") != nullptr;
-    if (trace && (qwords == 256 || qwords == 512 || qwords == 768)) {
-      using namespace std::chrono;
-      const auto begin = duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();
+    if ((trace || fifo_first_use_enabled()) && (qwords == 256 || qwords == 512 || qwords == 768)) {
+      const auto begin = fifo_time_ns();
       sink->read_fifo(data, qwords);
-      const auto end = duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();
+      const auto end = fifo_time_ns();
+      if (fifo_first_use_enabled()) watch_fifo_reply(data, qwords, end);
       std::fprintf(stderr, "gt4_fifo_guest dst=%08x qwords=%u begin_ns=%lld end_ns=%lld\n",
                    guest_address(data), qwords, static_cast<long long>(begin), static_cast<long long>(end));
       return true;
@@ -1535,6 +1596,10 @@ FlareReadTag take_flare_read_tag(const std::uint8_t *destination, std::uint32_t 
 
 void set_guest_ram(std::uint8_t *base, std::uint32_t size) {
   flare_destination = {};
+#ifdef __ANDROID__
+  fifo_watches.clear();
+  next_fifo_watch = 0;
+#endif
   g_guest_ram = base;
   g_guest_ram_size = size;
 }

@@ -28,6 +28,7 @@
 // scripts/prepare_perf_runtime.py --gs-stream for gif.cpp and hw.cpp), always on the EE thread.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <string>
@@ -84,6 +85,10 @@ const char *privileged_register_name(int index);
 // Local-to-host FIFO read. Returns true when the stream renderer answered it (data filled); false in donor mode,
 // where the capture only records the request and the donor serves the data.
 bool read_fifo(std::uint8_t *data, std::uint32_t qwords);
+#ifdef __ANDROID__
+// Opt-in diagnostic for the first device DMA touching returned pixels in EE RAM.
+void trace_fifo_dma_source(int channel, const std::uint8_t *source, std::size_t bytes);
+#endif
 // TASK-116 step 0 (P0 gate): the guest RAM window used to report a READ_FIFO destination as an EE address in the
 // GT4_GS_READBACK_LOG lines. native/game_main.cpp sets it once from ps2::g_ram; unset, the destination is reported as 0.
 // The stream diagnostics use it to resolve a host pointer to its guest address.
