@@ -24,8 +24,9 @@ The ordered pacing bracket measured 22 and 13 late gaps on
 accurate FIFO and two and one on GPU. Broader game-side
 qualification remains open. A mixed CT32/CT24/CT16/CT16S
 fixture matched 50 ordinary FIFO replies and all 124 frames.
-Late Infineon uses 85-qword sun packets, with paired frame
-parity still pending. Two exact
+Late Infineon uses 85-qword sun packets. The paired replay
+matched all 124 frames, and the full-visibility control changed
+61 frames. Two exact
 replays and one GPU replay matched all 1,905 sampled Motegi
 race clocks and dynamics digests. The snapshot differed only
 in the substituted visibility buffer.
