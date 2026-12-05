@@ -22,8 +22,10 @@ night camera-change fixture matched all 124 frames and covered
 rejects, 104 ordered GPU accepts and 2,343 resolved lookups.
 The ordered pacing bracket measured 22 and 13 late gaps on
 accurate FIFO and two and one on GPU. Broader game-side
-qualification, simulation identity and mixed FIFO formats
-remain open.
+qualification and mixed FIFO formats remain open. Two exact
+replays and one GPU replay matched all 1,905 sampled Motegi
+race clocks and dynamics digests. The snapshot differed only
+in the substituted visibility buffer.
 
 Two warm Motegi pairs favored the no-wait flare probe, which also
 hides the effect. Most game-side inputs for the faithful trial
