@@ -65,14 +65,24 @@ bool ApplyFlareCpuAlpha(const FlareReplayTag& tag, const u8* data, std::vector<u
 	const FlareCpuRow& row = s_flare_cpu_rows[tag.generation % s_flare_cpu_rows.size()];
 	if (row.generation != tag.generation || tag.pixel >= row.red.size() || tag.bytes < 16)
 		return false;
-	const u32 red = row.red[tag.pixel];
+	static const bool force_zero = std::getenv("GT4_FLARE_REPLAY_CPU_ZERO") != nullptr;
+	const u32 red = force_zero ? 0 : row.red[tag.pixel];
 	u64 gif_tag[2];
 	std::memcpy(gif_tag, data, sizeof(gif_tag));
 	const u32 loops = static_cast<u32>(gif_tag[0]) & 0x7fffu;
 	const bool packed_xyzf = (gif_tag[0] >> 58) == (3ull << 2) &&
 		(gif_tag[1] & 0xfffull) == 0x412u && tag.bytes == 16u + loops * 48u;
-	if (!packed_xyzf || red == 0)
+	if (!packed_xyzf)
 		return false;
+	if (red == 0)
+	{
+		// Model the short zero-visibility kick as an empty GIF packet with EOP set.
+		// The separate setup kick in the capture is replayed unmodified.
+		constexpr u64 empty_eop[2] = {1ull << 15, 0};
+		output.resize(sizeof(empty_eop));
+		std::memcpy(output.data(), empty_eop, sizeof(empty_eop));
+		return true;
+	}
 	output.assign(data, data + tag.bytes);
 	// PACKED RGBAQ lies between ST and XYZF. Its alpha is the low byte of word 3.
 	for (u32 vertex = 0; vertex < loops; ++vertex)
