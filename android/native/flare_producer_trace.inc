@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 
 namespace gt4::android_flare_trace {
 
@@ -43,6 +44,9 @@ std::uint32_t read_limit() {
         const char *extended = std::getenv("GT4_FLARE_EXTENDED_MEASUREMENT");
         if (!value || std::strcmp(value, "1") != 0 || !extended || std::strcmp(extended, "1") != 0)
             return kTraceGenerations;
+        const char *full_session = std::getenv("GT4_FLARE_FULL_SESSION");
+        if (full_session && std::strcmp(full_session, "1") == 0)
+            return std::numeric_limits<std::uint32_t>::max();
         constexpr std::uint32_t default_limit = 4096;
         constexpr std::uint32_t maximum_test_limit = 8192;
         const char *override_limit = std::getenv("GT4_FLARE_MEASUREMENT_LIMIT");
@@ -98,7 +102,12 @@ std::uint32_t read_limit() {
     if (!enabled() || !address)
         return;
     trace.pending = address;
-    if (trace.generation < read_limit()) {
+    const auto limit = read_limit();
+    if (trace.generation == 0 && limit == std::numeric_limits<std::uint32_t>::max() &&
+        std::getenv("GT4_INPUT_REPLAY") && std::getenv("GT4_FLARE_TEST_HIGH_GENERATION")) {
+        trace.generation = (1u << 14) - 16;
+    }
+    if (trace.generation < limit) {
         const bool trial = caller == 0x003b88ac && route.object == object && route.address == address;
         gs_stream::note_flare_table(address, {trace.generation + 1, trial});
     } else {
@@ -111,7 +120,9 @@ std::uint32_t read_limit() {
         return;
     trace.address = trace.pending;
     trace.pending = 0;
-    ++trace.generation;
+    // Zero is reserved by the ordered FIFO protocol.
+    if (trace.generation != std::numeric_limits<std::uint32_t>::max())
+        ++trace.generation;
     if (trace.generation <= kTraceGenerations)
         std::fprintf(stderr, "gt4_flare_table gen=%" PRIu32 " base=%08" PRIx32 "\n",
                      trace.generation, trace.address);

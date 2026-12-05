@@ -1,9 +1,12 @@
 ## Retroid play build with GPU flare visibility (2026-12-05)
 
-The owner's GT4-dev profile enables the qualified GPU flare
-trial at 2x with malisx2 and hybrid shader fallback. The APK,
-profile and shader were verified after the in-place update.
-[Deployment record](journal/2026-12-05.md)
+The owner's GT4-dev profile enables full-session GPU visibility
+for the qualified flare route at 2x with malisx2 and hybrid
+fallback. A complete Motegi race passed the old 4,096-read
+cutoff, and a same-input replay beyond generation 16,384 matched
+124 composed frames and 1,905 race-state samples. The installed
+APK, profile and shader were verified after the in-place update.
+[Full-session results](journal/2026-12-05-retroid-performance-scratchpad.md#full-session-atlas-reuse)
 
 ## Retroid 2x experiment results (2026-12-04)
 

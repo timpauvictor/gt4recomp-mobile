@@ -66,3 +66,42 @@ generation bits. A longer-lived implementation can retain full
 generation identity on the CPU and encode the physical row at the
 vertex boundary, subject to verifying ordering between the last
 draw sampling a row and the next write to it.
+
+## Full-session atlas reuse
+
+The full-session play setting keeps the existing route and renderer
+checks while removing the diagnostic 4,096-read cutoff. The GS cache
+retains the full generation. After lookup, vertex metadata carries
+only the pixel and the physical row of the eight-row atlas. Before
+a qualified full-session read can replace a row, the GS queues any
+buffered draws and drains its CPU back queue. The Vulkan image barrier
+orders any earlier vertex sampling before the new row write. The
+producer falls back to ordinary FIFO at the protocol's 32-bit limit
+instead of wrapping through reserved generation zero.
+
+The 2× warm Motegi full race reached ordered generation 4,920, with
+541 GPU-owned replies after generation 4,096 and no atlas misses.
+In two ten-second windows around the former cutoff, Vulkan readback
+wall time stayed at zero. Gaps over 20 ms went from six to two and
+the worst gap held at 33.326 ms. This was one live race with Android
+thermal status zero before and after. Evidence is in ignored
+`private/flare-build-recovery/full-session-flare/full-session/`.
+
+A same-input replay seeded the wire generation near 16,384.
+The GPU arm accepted 1,710 GPU-owned replies, including 1,695
+at or above that former renderer ceiling, and returned 1,102
+exact ordered replies. It reached GPU generation 19,180 with
+zero atlas lookup misses. All 124 composed frame hashes and
+1,905 race-state samples matched the new accurate control.
+Both stopped at 9,127 guest frames and 44,861,463,650 EE cycles.
+The sampled dynamics bytes matched. Differences in the race
+snapshot were confined to the substituted visibility table.
+Evidence is in ignored
+`private/flare-build-recovery/full-session-parity/`.
+
+The normal APK, without the isolated-card replay overlay, was
+installed as GT4-dev with `GT4_FLARE_FULL_SESSION=1`. The
+existing 2× malisx2 settings and hybrid fallback were verified
+over ADB along with the APK, shader and installed profile. The
+APK SHA-256 is
+`b08604bd8ffc52ecfef0e1b9a4efdff6756b340d02f1db2430dba9d983bbfa2e`.

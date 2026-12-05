@@ -31,9 +31,12 @@ class GSTextureCache
 public:
 	friend GSHwHack;
 #ifdef __ANDROID__
+	static constexpr u32 FLARE_ATLAS_ROWS = 8;
+	static constexpr u32 GetFlareAtlasRow(u32 generation) { return generation % FLARE_ATLAS_ROWS; }
 	static void BeginFlareRead(u32 generation, bool gpu_only = false);
 	static bool EndGpuOnlyFlareRead(const u8* fifo_data);
 	static void QualifyGpuOnlyFlareSource(bool matches);
+	static bool IsGpuOwnedFlareRead();
 	static u32 GetFlareReadGeneration();
 	const GSTexture* FindFlareVisibility(u32 generation, u32 pixel);
 #endif
@@ -603,8 +606,8 @@ protected:
 		bool pending_upload = false;
 	};
 	// GS-thread owned, with exact generation checks on slot reuse.
-	std::array<FlareVisibility, 8> m_flare_visibility{};
-	std::array<std::array<u8, 64 * 4>, 8> m_flare_local_rows{};
+	std::array<FlareVisibility, FLARE_ATLAS_ROWS> m_flare_visibility{};
+	std::array<std::array<u8, 64 * 4>, FLARE_ATLAS_ROWS> m_flare_local_rows{};
 	GSTexture* m_flare_visibility_atlas = nullptr;
 	std::unique_ptr<GSDownloadTexture> m_flare_atlas_verifier;
 #endif

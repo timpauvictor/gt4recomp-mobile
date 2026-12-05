@@ -433,8 +433,7 @@ void PublishFifoReply(const proto::ReadFifoPayload &read, u64 bytes, u32 status)
 
 bool CanOwnFlareVisibility(u32 generation) {
 #ifdef ENABLE_VULKAN
-  // GS vertex tags reserve 14 bits for the generation.
-  return generation < (1u << 14) &&
+  return generation != 0 &&
          std::getenv("GT4_FLARE_GPU_SNAPSHOT") != nullptr &&
          GSConfig.UpscaleMultiplier == 2.0f &&
          g_gs_device && g_gs_device->GetRenderAPI() == RenderAPI::Vulkan &&

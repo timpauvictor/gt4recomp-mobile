@@ -245,8 +245,11 @@ void read_fifo(std::uint8_t *data, std::uint32_t qwords) {
       }
       // Exact replies already drove the original VU opacity. Only GPU-owned geometry may sample the atlas.
       gt4::mtvu::observe_flare_reply(data, reply == FlareReply::gpu_owned ? tag.generation : 0);
-      std::fprintf(stderr, "gt4_flare_ordered_reply generation=%u result=%s\n",
-                   tag.generation, reply == FlareReply::gpu_owned ? "gpu" : "exact");
+      static const bool sparse_trace =
+          std::getenv("GT4_FLARE_FULL_SESSION") && !std::getenv("GT4_VULKAN_WAIT_TIMING");
+      if (!sparse_trace || tag.generation <= 120 || tag.generation % 1024 == 0)
+        std::fprintf(stderr, "gt4_flare_ordered_reply generation=%u result=%s\n",
+                     tag.generation, reply == FlareReply::gpu_owned ? "gpu" : "exact");
       return;
     }
     if (tag.generation != 0 && lib.read_fifo_tagged) {

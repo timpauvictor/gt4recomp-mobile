@@ -4060,6 +4060,14 @@ thread_local bool s_apply_flare_vertices = false;
 constexpr u32 kFlareVertexMarker = 1u << 31;
 constexpr u32 kVertexFogMask = 0xffu;
 
+// The shader uses the row bits. The cache has already checked the full generation.
+constexpr u32 MakeFlareVertexTag(u32 generation, u32 pixel)
+{
+	return kFlareVertexMarker | (GSTextureCache::GetFlareAtlasRow(generation) << 17) | (pixel << 8);
+}
+static_assert(MakeFlareVertexTag(1u << 14, 511) == (kFlareVertexMarker | (511u << 8)));
+static_assert(MakeFlareVertexTag(0xffffffffu, 511) == (kFlareVertexMarker | (7u << 17) | (511u << 8)));
+
 u32 FlareVertexTag()
 {
 	return s_flare_packet_trace.vertex_tag;
@@ -4076,11 +4084,11 @@ void GSBeginFlarePacketTrace(u32 generation, u32 pixel, u32 qwords)
 		s_apply_flare_vertices = g_gs_device->GetRenderAPI() == RenderAPI::Vulkan &&
 			GSDeviceVK::GetInstance()->GetFlareVertexAtlas() != nullptr;
 #endif
-		if (found && (qwords == 187 || qwords == 121 || qwords == 85) && generation < (1u << 14) &&
+		if (found && (qwords == 187 || qwords == 121 || qwords == 85) &&
 			(s_apply_flare_vertices || std::getenv("GT4_FLARE_TRACE_VERTICES") != nullptr))
 		{
 			s_trace_flare_vertices = true;
-			s_flare_packet_trace.vertex_tag = kFlareVertexMarker | (generation << 17) | (pixel << 8);
+			s_flare_packet_trace.vertex_tag = MakeFlareVertexTag(generation, pixel);
 		}
 		if (!FlareTraceQuiet() || !found)
 			__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
@@ -4810,9 +4818,17 @@ void GSState::InitReadFIFO(u8* mem, int len)
 	if (m_tr.x == sx && m_tr.y == sy)
 	{
 #ifdef __ANDROID__
-		GSTextureCache::QualifyGpuOnlyFlareSource(len == 128 && m_env.TRXDIR.XDIR == 1 &&
+		const bool flare_source = len == 128 && m_env.TRXDIR.XDIR == 1 &&
 			m_env.BITBLTBUF.SBW == 1 && m_env.BITBLTBUF.SPSM == PSMCT32 &&
-			sx == 0 && sy == 0 && w == 64 && h == 8);
+			sx == 0 && sy == 0 && w == 64 && h == 8;
+		GSTextureCache::QualifyGpuOnlyFlareSource(flare_source);
+		if (flare_source && GSTextureCache::IsGpuOwnedFlareRead())
+		{
+			// The atlas row is a vertex-shader dependency outside guest GS memory.
+			// Queue any older draws before replacing it, even when guest surfaces do not overlap.
+			Flush(GSFlushReason::DOWNLOADFIFO);
+			DrainBackQueue();
+		}
 		if (GSVulkanWaitTiming::Enabled())
 		{
 			__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",

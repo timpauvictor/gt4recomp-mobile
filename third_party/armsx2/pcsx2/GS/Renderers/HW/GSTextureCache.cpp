@@ -336,13 +336,19 @@ void GSTextureCache::QualifyGpuOnlyFlareSource(bool matches)
 	s_flare_gpu_only = s_flare_source_verified;
 }
 
+bool GSTextureCache::IsGpuOwnedFlareRead()
+{
+	static const bool full_session = std::getenv("GT4_FLARE_FULL_SESSION") != nullptr;
+	return full_session && s_flare_gpu_only;
+}
+
 bool GSTextureCache::EndGpuOnlyFlareRead(const u8* fifo_data)
 {
 	const char* source = s_flare_gpu_only_copied ? "gpu" : "unavailable";
 	if (!s_flare_gpu_only_copied && s_flare_source_verified && g_texture_cache)
 	{
 		auto& rows = g_texture_cache->m_flare_local_rows;
-		const u32 slot = s_flare_read_generation % rows.size();
+		const u32 slot = GetFlareAtlasRow(s_flare_read_generation);
 		auto& entry = g_texture_cache->m_flare_visibility[slot];
 		if (entry.texture)
 			g_gs_device->Recycle(entry.texture);
@@ -362,9 +368,12 @@ bool GSTextureCache::EndGpuOnlyFlareRead(const u8* fifo_data)
 			}
 		}
 	}
-	__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
-		"gs_flare_gpu_only generation=%u copied=%u source=%s", s_flare_read_generation,
-		static_cast<unsigned>(s_flare_gpu_only_copied), source);
+	static const bool sparse_trace = std::getenv("GT4_FLARE_FULL_SESSION") != nullptr;
+	if (!sparse_trace || GSVulkanWaitTiming::Enabled() ||
+		s_flare_read_generation <= 120 || s_flare_read_generation % 1024 == 0)
+		__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
+			"gs_flare_gpu_only generation=%u copied=%u source=%s", s_flare_read_generation,
+			static_cast<unsigned>(s_flare_gpu_only_copied), source);
 	const bool gpu_owned = s_flare_gpu_only_copied;
 	BeginFlareRead(0);
 	return gpu_owned;
@@ -372,7 +381,7 @@ bool GSTextureCache::EndGpuOnlyFlareRead(const u8* fifo_data)
 
 const GSTexture* GSTextureCache::FindFlareVisibility(u32 generation, u32 pixel)
 {
-	const u32 slot = generation % m_flare_visibility.size();
+	const u32 slot = GetFlareAtlasRow(generation);
 	FlareVisibility& entry = m_flare_visibility[slot];
 	if (entry.generation != generation || pixel >= entry.width)
 		return nullptr;
@@ -8521,7 +8530,7 @@ void GSTextureCache::Read(Target* t, const GSVector4i& r, bool force_synchronous
 	{
 		if (GSTextureVK* atlas = GSDeviceVK::GetInstance()->GetFlareVertexAtlas())
 		{
-			const u32 row = s_flare_read_generation % m_flare_visibility.size();
+			const u32 row = GetFlareAtlasRow(s_flare_read_generation);
 			RenderFlareAtlasRow(t->m_texture, src, atlas, row, r.width());
 			FlareVisibility& entry = m_flare_visibility[row];
 			if (entry.texture && entry.texture != atlas)
@@ -8657,7 +8666,7 @@ void GSTextureCache::Read(Target* t, const GSVector4i& r, bool force_synchronous
 				r.left == 0 && r.top == 0 && r.width() <= 64 && r.height() == 1 &&
 				(write_mask & 0xffu) == 0xffu)
 			{
-				retained = &m_flare_visibility[s_flare_read_generation % m_flare_visibility.size()];
+				retained = &m_flare_visibility[GetFlareAtlasRow(s_flare_read_generation)];
 				if (retained->texture)
 					g_gs_device->Recycle(retained->texture);
 				*retained = {tmp, s_flare_read_generation, static_cast<u32>(r.width())};
@@ -8666,7 +8675,7 @@ void GSTextureCache::Read(Target* t, const GSVector4i& r, bool force_synchronous
 				{
 					if (GSTextureVK* atlas = GSDeviceVK::GetInstance()->GetFlareVertexAtlas())
 					{
-						const u32 row = s_flare_read_generation % m_flare_visibility.size();
+						const u32 row = GetFlareAtlasRow(s_flare_read_generation);
 						static const bool verify_direct = std::getenv("GT4_FLARE_VERIFY_DIRECT_ROW") != nullptr;
 						if (verify_direct)
 						{
@@ -8694,7 +8703,7 @@ void GSTextureCache::Read(Target* t, const GSVector4i& r, bool force_synchronous
 					if (m_flare_visibility_atlas &&
 						PrepareDownloadTexture(drc.z, drc.w, fmt, &m_flare_atlas_verifier) && m_flare_atlas_verifier)
 					{
-						const u32 row = s_flare_read_generation % m_flare_visibility.size();
+						const u32 row = GetFlareAtlasRow(s_flare_read_generation);
 						g_gs_device->CopyRect(tmp, m_flare_visibility_atlas, drc, 0, row);
 						m_flare_atlas_verifier->CopyFromTexture(drc, m_flare_visibility_atlas,
 							GSVector4i(0, row, r.width(), row + 1), 0, true);
@@ -8739,7 +8748,7 @@ void GSTextureCache::Read(Target* t, const GSVector4i& r, bool force_synchronous
 				m_flare_atlas_verifier->Unmap();
 			__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
 				"gs_flare_atlas generation=%u row=%u width=%u exact=%u",
-				retained->generation, static_cast<u32>(retained->generation % m_flare_visibility.size()),
+				retained->generation, GetFlareAtlasRow(retained->generation),
 				retained->width, static_cast<unsigned>(equal));
 		}
 		u64 hash = 0xCBF29CE484222325ull;
