@@ -988,6 +988,11 @@ void gt4gs_gif(int path, const void *data, uint32_t bytes) {
   s_source->PushGif(path, data, bytes);
 }
 
+void gt4gs_gif_flare(const void *data, uint32_t bytes, uint32_t generation, uint16_t pixel) {
+  if (s_source == nullptr || data == nullptr || bytes == 0) return;
+  s_source->PushGif(1, data, bytes, generation, pixel);
+}
+
 void gt4gs_privileged(uint32_t address, uint64_t value) {
   if (s_source == nullptr) return;
   s_source->PushPrivileged(address, value);

@@ -253,6 +253,15 @@ bool DoGif(const Record &record) {
     s_gif_parts.clear();
     return true;
   }
+  if (gif.path == 1 && gif.reserved1 != 0) {
+    const u32 pixel = gif.reserved0[0] | (static_cast<u32>(gif.reserved0[1]) << 8);
+    if (pixel < proto::kFlareTablePixels) {
+      const std::string hash = SHA256Digest::HashHex(data, gif.bytes);
+      __android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
+                          "gs_flare_path1 generation=%u pixel=%u qwords=%u sha256=%s",
+                          gif.reserved1, pixel, gif.bytes / 16u, hash.c_str());
+    }
+  }
   SendGif(gif.path, data, gif.bytes);
   return true;
 }

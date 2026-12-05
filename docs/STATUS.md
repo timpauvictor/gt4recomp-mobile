@@ -7,7 +7,10 @@ booted and completed the 2x Motegi smoke test. The EE trace
 matched 120 flare-table generations to 120 real FIFO replies and
 checked 1,360 consumer coordinates. The follow-up matched 2,696
 VU samples and identified their two PATH1 continuations in live
-Motegi. Explicit renderer draw tags and the GPU trial are pending.
+Motegi. Forced zero visibility kept the 4-qword packet and
+replaced the long effect packets with 1-qword packets. The
+renderer queue accepts generation and pixel metadata. Live
+delivery of those tags to the draw path and the GPU trial are pending.
 Both broad draw omissions failed output
 parity. The deferred-clear prototype matched full GS memory on
 two fixed captures and reduced renderer-thread CPU time by about

@@ -98,14 +98,16 @@ constexpr std::uint64_t record_size(std::uint64_t payload_bytes) { return sizeof
 // qwords the GIF received on that path (tags and data); a consumer runs one GIF tag parser per path. A chunk that
 // is larger than the largest record is split into several GIF records with kRecordFlagMore on all but the last;
 // each part repeats the GifPayload with its own `bytes`.
+inline constexpr std::uint16_t kFlareTablePixels = 64 * 8;
+
 inline constexpr std::uint32_t kGifFlagSignalsApplied = 1u;  // the producer already applied SIGNAL/FINISH/LABEL to its own CSR/SIGLBLID copy
 
 struct GifPayload {
   std::uint8_t path;  // 1 = PATH1 (VU1 XGKICK), 2 = PATH2 (VIF1 DIRECT/DIRECTHL), 3 = PATH3 (GIF DMA / FIFO)
-  std::uint8_t reserved0[3];
+  std::uint8_t reserved0[3];  // In-process tagged PATH1 only: low and high bytes of the flare pixel index.
   std::uint32_t flags;  // kGifFlag*
   std::uint32_t bytes;  // GIF bytes that follow this struct; a multiple of 16
-  std::uint32_t reserved1;
+  std::uint32_t reserved1;  // In-process flare generation, zero for ordinary GIF and IPC.
 };
 static_assert(sizeof(GifPayload) == 16);
 

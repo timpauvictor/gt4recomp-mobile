@@ -96,7 +96,8 @@ class QueueSource final : public Source {
   QueueSource &operator=(const QueueSource &) = delete;
 
   // --- producer side (the game's EE thread) ---
-  void PushGif(int path, const void *data, std::uint32_t bytes);
+  void PushGif(int path, const void *data, std::uint32_t bytes,
+               std::uint32_t flare_generation = 0, std::uint16_t flare_pixel = 0);
   void PushPrivileged(std::uint32_t address, std::uint64_t value);
   void PushVsync(bool odd_field);  // waits for frames in flight, as the Windows transport does
   bool PushReadFifo(std::uint8_t *data, std::uint32_t qwords, std::uint32_t flare_generation = 0);  // blocks for the reply; false on timeout

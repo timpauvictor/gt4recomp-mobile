@@ -85,7 +85,8 @@ bool QueueSource::Enqueue(Job &&job, std::optional<Clock::duration> gif_build_ti
   return true;
 }
 
-void QueueSource::PushGif(int path, const void *data, std::uint32_t bytes) {
+void QueueSource::PushGif(int path, const void *data, std::uint32_t bytes,
+                          std::uint32_t flare_generation, std::uint16_t flare_pixel) {
   if (bytes == 0) return;
   const auto build_start = timing_enabled_ ? Clock::now() : Clock::time_point{};
   // Protocol 6.1: GifPayload followed by the GIF bytes. The game already applied SIGNAL/FINISH/LABEL to its own copy,
@@ -93,6 +94,11 @@ void QueueSource::PushGif(int path, const void *data, std::uint32_t bytes) {
   GifPayload header{};
   header.path = static_cast<std::uint8_t>(std::clamp(path, 1, 3));
   header.bytes = bytes;
+  if (path == 1 && flare_generation != 0 && flare_pixel < gs_stream::kFlareTablePixels) {
+    header.reserved0[0] = static_cast<std::uint8_t>(flare_pixel);
+    header.reserved0[1] = static_cast<std::uint8_t>(flare_pixel >> 8);
+    header.reserved1 = flare_generation;
+  }
   Job job;
   job.type = static_cast<std::uint16_t>(RecordType::gif);
   job.payload.reserve(sizeof(header) + static_cast<std::size_t>(bytes));

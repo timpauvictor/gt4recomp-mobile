@@ -42,6 +42,35 @@ bool CheckQueueTiming() {
          next->async_readback_reply.count == 0;
 }
 
+bool CheckTaggedGif() {
+  using gs_stream::GifPayload;
+  using gs_stream::RecordType;
+  gt4gs::QueueSource queue("SCUS-97328");
+  const std::array<std::uint8_t, 16> packet = {0x42, 0x10, 0xAB};
+  queue.PushGif(1, packet.data(), packet.size(), 42, 511);
+  queue.PushGif(1, packet.data(), packet.size(), 42, 512);
+  queue.PushGif(2, packet.data(), packet.size(), 42, 511);
+
+  for (std::uint8_t index = 0; index < 3; ++index) {
+    gt4gs::Record record;
+    if (queue.Next(record, nullptr) != gt4gs::Source::NextResult::Record ||
+        record.type != static_cast<std::uint16_t>(RecordType::gif) ||
+        record.payload_bytes != sizeof(GifPayload) + packet.size()) return false;
+    GifPayload header{};
+    std::memcpy(&header, record.payload, sizeof(header));
+    const bool tagged = index == 0;
+    const bool correct = header.path == (index == 2 ? 2 : 1) &&
+        header.bytes == packet.size() && header.flags == 0 &&
+        header.reserved1 == (tagged ? 42u : 0u) &&
+        header.reserved0[0] == (tagged ? 255u : 0u) &&
+        header.reserved0[1] == (tagged ? 1u : 0u) && header.reserved0[2] == 0 &&
+        std::memcmp(record.payload + sizeof(header), packet.data(), packet.size()) == 0;
+    queue.Release();
+    if (!correct) return false;
+  }
+  return true;
+}
+
 bool CheckTaggedReadback() {
   gt4gs::QueueSource queue("SCUS-97328");
   std::array<std::uint8_t, 128 * 16> reply{};
@@ -152,6 +181,10 @@ int main() {
   }
   if (queue.TakeTimingWindow(1) || !CheckQueueTiming()) {
     std::fputs("Queue timing opt-in, counters, or window reset failed\n", stderr);
+    return 1;
+  }
+  if (!CheckTaggedGif()) {
+    std::fputs("Tagged PATH1 lost its pixel, generation, or packet bytes\n", stderr);
     return 1;
   }
   if (!CheckTaggedReadback()) {

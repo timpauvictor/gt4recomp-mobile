@@ -68,6 +68,8 @@ GT4GS_PUBLIC void gt4gs_detach_window(void);
 // One accepted GIF chunk of `path` (1 = PATH1/VU1, 2 = PATH2/VIF1, 3 = PATH3/GIF), `bytes` of GIF data (a multiple of
 // 16: tags and data exactly as the GIF received them). Called on the EE thread in stream order.
 GT4GS_PUBLIC void gt4gs_gif(int path, const void *data, uint32_t bytes);
+// Optional PATH1 observer metadata. The renderer still consumes the original GIF bytes.
+GT4GS_PUBLIC void gt4gs_gif_flare(const void *data, uint32_t bytes, uint32_t generation, uint16_t pixel);
 // One 64-bit privileged GS register write, address 0x12000000-0x12001FF8.
 GT4GS_PUBLIC void gt4gs_privileged(uint32_t address, uint64_t value);
 // Start of the vertical blank; odd_field is the CSR FIELD bit the EE now reads (the display field of the frame that
