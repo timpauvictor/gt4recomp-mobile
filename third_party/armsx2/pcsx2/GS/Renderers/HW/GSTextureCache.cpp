@@ -324,6 +324,12 @@ void GSTextureCache::RemoveAll(bool sources, bool targets, bool hash_cache)
 				g_gs_device->Recycle(entry.texture);
 			entry = {};
 		}
+		if (m_flare_visibility_atlas)
+		{
+			g_gs_device->Recycle(m_flare_visibility_atlas);
+			m_flare_visibility_atlas = nullptr;
+		}
+		m_flare_atlas_verifier.reset();
 #endif
 	}
 
@@ -8510,6 +8516,7 @@ void GSTextureCache::Read(Target* t, const GSVector4i& r, bool force_synchronous
 
 #ifdef __ANDROID__
 	FlareVisibility* retained = nullptr;
+	bool verify_atlas = false;
 #endif
 	if (direct_read)
 	{
@@ -8532,6 +8539,21 @@ void GSTextureCache::Read(Target* t, const GSVector4i& r, bool force_synchronous
 				if (retained->texture)
 					g_gs_device->Recycle(retained->texture);
 				*retained = {tmp, s_flare_read_generation, static_cast<u32>(r.width())};
+				if (std::getenv("GT4_FLARE_VERIFY_ATLAS") != nullptr)
+				{
+					if (!m_flare_visibility_atlas)
+						m_flare_visibility_atlas = g_gs_device->CreateTexture(
+							64, static_cast<int>(m_flare_visibility.size()), 1, GSTexture::Format::Color);
+					if (m_flare_visibility_atlas &&
+						PrepareDownloadTexture(drc.z, drc.w, fmt, &m_flare_atlas_verifier) && m_flare_atlas_verifier)
+					{
+						const u32 row = s_flare_read_generation % m_flare_visibility.size();
+						g_gs_device->CopyRect(tmp, m_flare_visibility_atlas, drc, 0, row);
+						m_flare_atlas_verifier->CopyFromTexture(drc, m_flare_visibility_atlas,
+							GSVector4i(0, row, r.width(), row + 1), 0, true);
+						verify_atlas = true;
+					}
+				}
 			}
 			else
 #endif
@@ -8560,6 +8582,19 @@ void GSTextureCache::Read(Target* t, const GSVector4i& r, bool force_synchronous
 	if (retained)
 	{
 		const u8* pixels = dltex->get()->GetMapPointer();
+		if (verify_atlas)
+		{
+			m_flare_atlas_verifier->Flush();
+			const bool mapped = m_flare_atlas_verifier->Map(drc);
+			const bool equal = mapped && std::memcmp(pixels, m_flare_atlas_verifier->GetMapPointer(),
+				static_cast<size_t>(retained->width) * 4) == 0;
+			if (mapped)
+				m_flare_atlas_verifier->Unmap();
+			__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
+				"gs_flare_atlas generation=%u row=%u width=%u exact=%u",
+				retained->generation, static_cast<u32>(retained->generation % m_flare_visibility.size()),
+				retained->width, static_cast<unsigned>(equal));
+		}
 		u64 hash = 0xCBF29CE484222325ull;
 		for (u32 x = 0; x < retained->width; ++x)
 		{

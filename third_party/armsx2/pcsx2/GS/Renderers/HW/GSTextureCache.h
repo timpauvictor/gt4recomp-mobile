@@ -600,6 +600,8 @@ protected:
 	};
 	// GS-thread owned, with exact generation checks on slot reuse.
 	std::array<FlareVisibility, 8> m_flare_visibility{};
+	GSTexture* m_flare_visibility_atlas = nullptr;
+	std::unique_ptr<GSDownloadTexture> m_flare_atlas_verifier;
 #endif
 	std::unique_ptr<GSDownloadTexture> m_uint16_download_texture;
 	std::unique_ptr<GSDownloadTexture> m_uint32_download_texture;
