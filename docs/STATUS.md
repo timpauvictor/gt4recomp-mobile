@@ -7,7 +7,8 @@ parity. The deferred-clear prototype matched full GS memory on
 two fixed captures and reduced renderer-thread CPU time by about
 2.3% in the paired Motegi replay. Live Motegi pacing was mixed
 across two pairs, with an unchanged worst gap near 33.33 ms.
-The low-readback Nordschleife comparison is underway.
+The Nordschleife pair had two long gaps per arm. The normal play
+APK and hybrid profile were restored and verified.
 [Experiment checkpoint and results](journal/2026-12-04.md#implementation-checkpoint)
 
 ## Retroid hybrid shader and glare compute trials (2026-12-04)

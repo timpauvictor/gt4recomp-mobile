@@ -4327,7 +4327,7 @@ or excluded); then the launcher's save and resume flow. Effort is not measured. 
 
 ### TASK-268 — Measure and test deferred GS page clears on Retroid (2026-12-04)
 
-- **State:** In progress. The deferred prototype matched fixed output and full GS memory, and saved about 2.3% renderer-thread CPU in paired replay. Warm live comparison underway.
+- **State:** Experiment complete. About 2.3% less renderer-thread CPU in replay. Warm live comparisons showed mixed pacing at Motegi and two long gaps per arm at Nordschleife. Prototype stays opt-in.
 - **Acceptance:** Quantify avoidable clear traffic, preserve exact GS memory and output, and beat the existing page stores after bookkeeping.
 - **Plan:** [Deferred clear writes](docs/journal/2026-12-04.md#2-defer-writes-for-cleared-gs-memory-pages).
 
