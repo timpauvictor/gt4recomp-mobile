@@ -386,12 +386,16 @@ void PublishFifoReply(const proto::ReadFifoPayload &read, u64 bytes, u32 status)
   s_source->CompleteReadback(read.request_id, bytes, status);
 }
 
-bool CanOwnFlareVisibility() {
+bool CanOwnFlareVisibility(u32 generation) {
 #ifdef ENABLE_VULKAN
-  return GSConfig.UpscaleMultiplier == 2.0f &&
+  // GS vertex tags reserve 14 bits for the generation.
+  return generation < (1u << 14) &&
+         std::getenv("GT4_FLARE_GPU_SNAPSHOT") != nullptr &&
+         GSConfig.UpscaleMultiplier == 2.0f &&
          g_gs_device && g_gs_device->GetRenderAPI() == RenderAPI::Vulkan &&
-         GSDeviceVK::GetInstance()->GetFlareVertexAtlas() != nullptr;
+         GSDeviceVK::GetInstance()->HasQualifiedFlarePipelines();
 #else
+  (void)generation;
   return false;
 #endif
 }
@@ -407,7 +411,7 @@ bool DoQualifiedFlareRead(const proto::ReadFifoPayload &read) {
   s_readback_buffer.assign(static_cast<size_t>(bytes) + 16, 0);
   bool gpu_owned = false;
   MTGS::RunOnGSThread([&read, &gpu_owned]() {
-    const bool can_own = CanOwnFlareVisibility();
+    const bool can_own = CanOwnFlareVisibility(read.reserved);
     if (can_own)
       GSTextureCache::BeginFlareRead(read.reserved, true);
     GSInitAndReadFIFO(s_readback_buffer.data(), read.qwords);

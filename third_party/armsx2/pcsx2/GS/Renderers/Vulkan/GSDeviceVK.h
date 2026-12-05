@@ -983,6 +983,10 @@ public:
 
 #ifdef __ANDROID__
 	GSTextureVK* GetFlareVertexAtlas() const { return m_flare_vertex_atlas.get(); }
+	bool HasQualifiedFlarePipelines() const
+	{
+		return m_flare_vertex_atlas && m_hybrid_tfx_pipelines[0] && m_hybrid_tfx_pipelines[1];
+	}
 #endif
 	__fi static GSDeviceVK* GetInstance() { return static_cast<GSDeviceVK*>(g_gs_device.get()); }
 
