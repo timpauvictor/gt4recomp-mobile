@@ -11,7 +11,10 @@ from prepare_android_flare_trace import generate
 
 
 class PrepareAndroidFlareTraceTest(unittest.TestCase):
-    source_text = '#include "units.hpp"\n\nL_00497EF8:\n\nL_00497F30:\n\nL_00497838:\n'
+    source_text = (
+        '#include "units.hpp"\n\nL_00497EF8:\n\nL_00497F30:\n\nL_00497838:\n\nL_00497F48:\n'
+        '    st32((c.r[8].w[0] + 4u), c.r[30].w[0]);\n'
+    )
 
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -26,19 +29,24 @@ class PrepareAndroidFlareTraceTest(unittest.TestCase):
         self.source.write_bytes(text.encode("utf-8"))
         self.pin.write_text(json.dumps({
             "target": "v200",
-            "ee_unit": self.source.name,
-            "ee_unit_sha256": hashlib.sha256(self.source.read_bytes()).hexdigest(),
+            "ee_units": {self.source.name: hashlib.sha256(self.source.read_bytes()).hexdigest()},
         }))
 
-    def test_writes_a_separate_unit_with_all_three_hooks(self):
+    def test_writes_a_separate_unit_with_all_hooks(self):
         generate(self.pin, self.source, self.output)
         generated = self.output.read_text()
         self.assertIn('#include "flare_producer_trace.inc"', generated)
-        for hook in ("begin(", "complete(", "consumer("):
+        for hook in ("begin(", "complete(", "consumer(", "consumer_route(", "emitted_ref("):
             self.assertEqual(generated.count("gt4::android_flare_trace::" + hook), 1)
         self.assertEqual(self.source.read_text(), self.source_text)
         generate(self.pin, self.source, self.output)
         self.assertEqual(self.output.read_text(), generated)
+
+    def test_generates_the_pinned_producer_route_unit(self):
+        self.source = self.source.with_name("unit_00AE.cpp")
+        self.pin_source('#include "units.hpp"\n\nL_003B88A0:\n')
+        generate(self.pin, self.source, self.output.with_name(self.source.name))
+        self.assertIn("gt4::android_flare_trace::producer_route(", self.output.with_name(self.source.name).read_text())
 
     def test_rejects_different_input(self):
         self.source.write_text(self.source_text + "// different")

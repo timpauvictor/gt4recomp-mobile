@@ -9,26 +9,47 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 
-HOOKS = {
+DMA_HOOKS = {
     '#include "units.hpp"\n': '#include "flare_producer_trace.inc"\n',
     "\nL_00497EF8:\n": "    gt4::android_flare_trace::begin(c.r[5].w[0]);\n",
     "\nL_00497F30:\n": "    gt4::android_flare_trace::complete();\n",
+    "\nL_00497F48:\n": (
+        "    gt4::android_flare_trace::consumer_route(c.r[31].w[0], c.r[4].w[0],"
+        " ld32(c.r[4].w[0] + 56u));\n"
+    ),
+    "    st32((c.r[8].w[0] + 4u), c.r[30].w[0]);\n": (
+        "    gt4::android_flare_trace::emitted_ref(c.r[30].w[0], c.r[8].w[0]);\n"
+    ),
     "\nL_00497838:\n": "    gt4::android_flare_trace::consumer(c.r[31].w[0], c.r[6].w[0], c.r[7].w[0]);\n",
+}
+
+
+ROUTE_HOOKS = {
+    '#include "units.hpp"\n': '#include "flare_producer_trace.inc"\n',
+    "\nL_003B88A0:\n": (
+        "    gt4::android_flare_trace::producer_route(ld32(c.r[29].w[0] + 8u),"
+        " c.r[16].w[0], ld32(c.r[16].w[0] + 260u), ld32(c.r[16].w[0] + 2568u),"
+        " ld32(c.r[16].w[0] + 2600u), ld32(c.r[16].w[0] + 2604u),"
+        " ld32(c.r[16].w[0] + 2608u), ld32(c.r[16].w[0] + 2612u),"
+        " ld32(c.r[16].w[0] + 6216u));\n"
+    ),
 }
 
 
 def generate(manifest, source, output):
     pin = json.loads(manifest.read_text(encoding="utf-8"))
-    if pin.get("target") != "v200" or pin.get("ee_unit") != source.name:
+    hooks = {"unit_00AE.cpp": ROUTE_HOOKS, "unit_00E5.cpp": DMA_HOOKS}.get(source.name)
+    units = pin.get("ee_units", {})
+    if pin.get("target") != "v200" or hooks is None or source.name not in units:
         raise ValueError("Expected the pinned v2.00 flare EE unit")
     if source.resolve() == output.resolve():
         raise ValueError("The generated unit must have a separate path")
     original = source.read_bytes()
-    if hashlib.sha256(original).hexdigest() != pin.get("ee_unit_sha256"):
+    if hashlib.sha256(original).hexdigest() != units[source.name]:
         raise ValueError(f"{source}: original EE unit does not match its pin")
 
     text = original.decode("utf-8")
-    for anchor, hook in HOOKS.items():
+    for anchor, hook in hooks.items():
         if text.count(anchor) != 1:
             raise ValueError(f"Expected exactly one hook anchor: {anchor.strip()}")
         text = text.replace(anchor, anchor + hook, 1)

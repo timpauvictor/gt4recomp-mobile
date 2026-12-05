@@ -1,5 +1,7 @@
 {
   "target": "v200",
-  "ee_unit": "unit_00E5.cpp",
-  "ee_unit_sha256": "0d0e571f89361c1e02c457425f5d1063213a9db00a360d090d860f7c714210b2"
+  "ee_units": {
+    "unit_00AE.cpp": "e7a7fc21e89b26444b49a83a69dfd9ed5479e0509bbf395681515edb800ebd41",
+    "unit_00E5.cpp": "0d0e571f89361c1e02c457425f5d1063213a9db00a360d090d860f7c714210b2"
+  }
 }

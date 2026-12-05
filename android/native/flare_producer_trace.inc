@@ -29,7 +29,34 @@ bool enabled() {
     return active;
 }
 
-void begin(std::uint32_t address) {
+[[maybe_unused]] void producer_route(std::uint32_t caller, std::uint32_t object, std::uint32_t address,
+                                     std::uint32_t n2568, std::uint32_t f2600, std::uint32_t f2604,
+                                     std::uint32_t f2608, std::uint32_t n2612, std::uint32_t n6216) {
+    static thread_local std::uint32_t observations = 0;
+    if (!enabled() || observations >= kTraceGenerations)
+        return;
+    ++observations;
+    std::fprintf(stderr, "gt4_flare_pre_fifo observation=%u caller=%08x object=%08x dst=%08x "
+                         "n2568=%u f2600=%u f2604=%u f2608=%u n2612=%u n6216=%u\n",
+                 observations, caller, object, address, n2568, f2600, f2604, f2608, n2612, n6216);
+}
+
+[[maybe_unused]] void consumer_route(std::uint32_t caller, std::uint32_t object, std::uint32_t address) {
+    if (trace.generation == 0 || trace.generation > kTraceGenerations)
+        return;
+    std::fprintf(stderr, "gt4_flare_consumer_family gen=%u caller=%08x object=%08x dst=%08x\n",
+                 trace.generation, caller, object, address);
+}
+
+[[maybe_unused]] void emitted_ref(std::uint32_t address, std::uint32_t packet) {
+    const auto offset = (address & 0x1fffffffu) - (trace.address & 0x1fffffffu);
+    if (trace.generation == 0 || trace.generation > kTraceGenerations || offset >= kFlareTableBytes)
+        return;
+    std::fprintf(stderr, "gt4_flare_emitted_ref gen=%u ref=%08x packet=%08x offset=%u\n",
+                 trace.generation, address, packet, offset);
+}
+
+[[maybe_unused]] void begin(std::uint32_t address) {
     if (!enabled() || !address)
         return;
     trace.pending = address;
@@ -37,7 +64,7 @@ void begin(std::uint32_t address) {
         gs_stream::note_flare_table(address, trace.generation + 1);
 }
 
-void complete() {
+[[maybe_unused]] void complete() {
     if (!trace.pending)
         return;
     trace.address = trace.pending;
@@ -48,7 +75,7 @@ void complete() {
                      trace.generation, trace.address);
 }
 
-void consumer(std::uint32_t caller, std::uint32_t address, std::uint32_t lane) {
+[[maybe_unused]] void consumer(std::uint32_t caller, std::uint32_t address, std::uint32_t lane) {
     if (caller != kFlareConsumerReturnPc || !trace.generation || trace.generation > kTraceGenerations)
         return;
     const std::uint32_t delta = address - trace.address;
