@@ -86,6 +86,11 @@ std::vector<u32> s_snapshot_pixels;
 std::string s_parity_dump_request;
 u64 s_readback_setup_ns = 0;
 
+bool FlareTraceQuiet() {
+  static const bool quiet = std::getenv("GT4_FLARE_TRACE_QUIET") != nullptr;
+  return quiet;
+}
+
 bool TraceFifoIdentity() {
   static const bool enabled = [] {
     const char *value = std::getenv("GT4_GS_FIFO_DIGEST");
@@ -259,15 +264,19 @@ bool DoGif(const Record &record) {
   if (gif.path == 1 && gif.reserved1 != 0) {
     const u32 pixel = gif.reserved0[0] | (static_cast<u32>(gif.reserved0[1]) << 8);
     if (pixel < proto::kFlareTablePixels) {
-      u64 hash = 0xCBF29CE484222325ull;
-      for (u32 i = 0; i < gif.bytes; ++i) {
-        hash ^= data[i];
-        hash *= 0x100000001B3ull;
+      if (!FlareTraceQuiet()) {
+        u64 hash = 0xCBF29CE484222325ull;
+        for (u32 i = 0; i < gif.bytes; ++i) {
+          hash ^= data[i];
+          hash *= 0x100000001B3ull;
+        }
+        __android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
+                            "gs_flare_path1 generation=%u pixel=%u qwords=%u fnv=%016" PRIx64,
+                            gif.reserved1, pixel, gif.bytes / 16u, static_cast<uint64_t>(hash));
       }
-      __android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
-                          "gs_flare_path1 generation=%u pixel=%u qwords=%u fnv=%016" PRIx64,
-                          gif.reserved1, pixel, gif.bytes / 16u, static_cast<uint64_t>(hash));
-      if (std::getenv("GT4_FLARE_TRACE_DRAW") != nullptr) {
+      static const bool trace_draw = std::getenv("GT4_FLARE_TRACE_DRAW") != nullptr ||
+                                     std::getenv("GT4_FLARE_GPU_SHADER") != nullptr;
+      if (trace_draw) {
         const u32 generation = gif.reserved1;
         const u32 qwords = gif.bytes / 16u;
         MTGS::RunOnGSThread([generation, pixel, qwords]() { GSBeginFlarePacketTrace(generation, pixel, qwords); });
@@ -370,7 +379,7 @@ bool DoReadFifo(const Record &record) {
       std::array<u8, (kTracedFifoQwords + 1) * 16> ignored{};
       GSTextureCache::BeginFlareRead(generation, true);
       GSInitAndReadFIFO(ignored.data(), kTracedFifoQwords);
-      GSTextureCache::EndGpuOnlyFlareRead();
+      GSTextureCache::EndGpuOnlyFlareRead(ignored.data());
     });
     if (s_source != nullptr)
       s_source->CompleteReadback(read.request_id, 0, proto::kReadbackOk);
@@ -389,8 +398,9 @@ bool DoReadFifo(const Record &record) {
     MTGS::RunOnGSThread([generation]() { GSTextureCache::BeginFlareRead(generation); });
   }
   MTGS::InitAndReadFIFO(s_readback_buffer.data(), read.qwords);
-  if (snapshot) {
+  if (snapshot)
     MTGS::RunOnGSThread([]() { GSTextureCache::BeginFlareRead(0); });
+  if (snapshot && !FlareTraceQuiet()) {
     // Encode the candidate row lengths in one log record.
     std::string prefixes;
     prefixes.reserve(64 * 16);
@@ -405,7 +415,7 @@ bool DoReadFifo(const Record &record) {
     __android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
                         "gs_flare_reply_prefix generation=%u red_fnv=%s", read.reserved, prefixes.c_str());
   }
-  if (read.reserved != 0 && read.qwords == kTracedFifoQwords) {
+  if (read.reserved != 0 && read.qwords == kTracedFifoQwords && !FlareTraceQuiet()) {
     const std::string hash = SHA256Digest::HashHex(s_readback_buffer.data(), static_cast<size_t>(bytes));
     __android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
                         "gs_flare_read generation=%u request=%" PRIu64 " qwords=%u sha256=%s",

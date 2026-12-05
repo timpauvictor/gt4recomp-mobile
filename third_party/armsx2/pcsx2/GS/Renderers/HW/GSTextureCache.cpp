@@ -302,7 +302,19 @@ namespace {
 thread_local u32 s_flare_read_generation;
 thread_local bool s_flare_gpu_only;
 thread_local bool s_flare_gpu_only_copied;
+thread_local bool s_flare_source_verified;
 thread_local bool s_last_target_gpu_only;
+
+#ifdef ENABLE_VULKAN
+void RenderFlareAtlasRow(GSTexture* source, const GSVector4& source_rect, GSTextureVK* atlas, u32 row, int width)
+{
+	const GSVector4 destination(0.0f, static_cast<float>(row),
+		static_cast<float>(width), static_cast<float>(row + 1));
+	g_gs_device->StretchRect(source, source_rect, atlas, destination, ShaderConvert::COPY, Nearest);
+	GSDeviceVK::GetInstance()->EndRenderPass();
+	atlas->TransitionToLayout(GSTextureVK::Layout::VertexReadOnly);
+}
+#endif
 }
 
 void GSTextureCache::BeginFlareRead(u32 generation, bool gpu_only)
@@ -310,29 +322,73 @@ void GSTextureCache::BeginFlareRead(u32 generation, bool gpu_only)
 	s_flare_read_generation = generation;
 	s_flare_gpu_only = gpu_only;
 	s_flare_gpu_only_copied = false;
+	s_flare_source_verified = false;
 }
 
 void GSTextureCache::QualifyGpuOnlyFlareSource(bool matches)
 {
-	s_flare_gpu_only = s_flare_gpu_only && matches;
+	s_flare_source_verified = s_flare_gpu_only && matches;
+	s_flare_gpu_only = s_flare_source_verified;
 }
 
-void GSTextureCache::EndGpuOnlyFlareRead()
+void GSTextureCache::EndGpuOnlyFlareRead(const u8* fifo_data)
 {
+	const char* source = s_flare_gpu_only_copied ? "gpu" : "unavailable";
+	if (!s_flare_gpu_only_copied && s_flare_source_verified && g_texture_cache)
+	{
+		auto& rows = g_texture_cache->m_flare_local_rows;
+		const u32 slot = s_flare_read_generation % rows.size();
+		auto& entry = g_texture_cache->m_flare_visibility[slot];
+		if (entry.texture)
+			g_gs_device->Recycle(entry.texture);
+		std::memcpy(rows[slot].data(), fifo_data, rows[slot].size());
+		entry = {nullptr, s_flare_read_generation, 64, true};
+		source = "local";
+		if (std::getenv("GT4_FLARE_VERIFY_LOCAL_ROW") != nullptr)
+		{
+			static bool checked = false;
+			if (!checked)
+			{
+				checked = true;
+				const bool uploaded = g_texture_cache->FindFlareVisibility(s_flare_read_generation, 0) != nullptr;
+				__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
+					"gs_flare_local_row_verify generation=%u uploaded=%u", s_flare_read_generation,
+					static_cast<unsigned>(uploaded));
+			}
+		}
+	}
 	__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
-		"gs_flare_gpu_only generation=%u copied=%u", s_flare_read_generation,
-		static_cast<unsigned>(s_flare_gpu_only_copied));
+		"gs_flare_gpu_only generation=%u copied=%u source=%s", s_flare_read_generation,
+		static_cast<unsigned>(s_flare_gpu_only_copied), source);
 	BeginFlareRead(0);
 }
 
-const GSTexture* GSTextureCache::FindFlareVisibility(u32 generation, u32 pixel) const
+const GSTexture* GSTextureCache::FindFlareVisibility(u32 generation, u32 pixel)
 {
-	const FlareVisibility& entry = m_flare_visibility[generation % m_flare_visibility.size()];
+	const u32 slot = generation % m_flare_visibility.size();
+	FlareVisibility& entry = m_flare_visibility[slot];
 	if (entry.generation != generation || pixel >= entry.width)
 		return nullptr;
 #ifdef ENABLE_VULKAN
 	if (!entry.texture && g_gs_device->GetRenderAPI() == RenderAPI::Vulkan)
-		return GSDeviceVK::GetInstance()->GetFlareVertexAtlas();
+	{
+		GSDeviceVK* device = GSDeviceVK::GetInstance();
+		GSTextureVK* atlas = device->GetFlareVertexAtlas();
+		if (!atlas)
+			return nullptr;
+		if (entry.pending_upload)
+		{
+			device->EndRenderPass();
+			atlas->SetUseFenceCounter(device->GetCurrentFenceCounter());
+			const auto& row = m_flare_local_rows[slot];
+			if (!atlas->Update(GSVector4i(0, slot, 64, slot + 1), row.data(), static_cast<int>(row.size())))
+				return nullptr;
+			atlas->TransitionToLayout(GSTextureVK::Layout::VertexReadOnly);
+			entry.pending_upload = false;
+			__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming", "gs_flare_local_upload generation=%u", generation);
+		}
+		return atlas;
+	}
 #endif
 	return entry.texture;
 }
@@ -8459,11 +8515,7 @@ void GSTextureCache::Read(Target* t, const GSVector4i& r, bool force_synchronous
 		if (GSTextureVK* atlas = GSDeviceVK::GetInstance()->GetFlareVertexAtlas())
 		{
 			const u32 row = s_flare_read_generation % m_flare_visibility.size();
-			const GSVector4 destination(0.0f, static_cast<float>(row),
-				static_cast<float>(r.width()), static_cast<float>(row + 1));
-			g_gs_device->StretchRect(t->m_texture, src, atlas, destination, ps_shader, Nearest);
-			GSDeviceVK::GetInstance()->EndRenderPass();
-			atlas->TransitionToLayout(GSTextureVK::Layout::VertexReadOnly);
+			RenderFlareAtlasRow(t->m_texture, src, atlas, row, r.width());
 			FlareVisibility& entry = m_flare_visibility[row];
 			if (entry.texture && entry.texture != atlas)
 				g_gs_device->Recycle(entry.texture);
@@ -8608,12 +8660,26 @@ void GSTextureCache::Read(Target* t, const GSVector4i& r, bool force_synchronous
 					if (GSTextureVK* atlas = GSDeviceVK::GetInstance()->GetFlareVertexAtlas())
 					{
 						const u32 row = s_flare_read_generation % m_flare_visibility.size();
-						g_gs_device->CopyRect(tmp, atlas, drc, 0, row);
-						atlas->TransitionToLayout(GSTextureVK::Layout::VertexReadOnly);
+						static const bool verify_direct = std::getenv("GT4_FLARE_VERIFY_DIRECT_ROW") != nullptr;
+						if (verify_direct)
+						{
+							RenderFlareAtlasRow(t->m_texture, src, atlas, row, r.width());
+							if (PrepareDownloadTexture(drc.z, drc.w, fmt, &m_flare_atlas_verifier) && m_flare_atlas_verifier)
+							{
+								m_flare_atlas_verifier->CopyFromTexture(drc, atlas,
+									GSVector4i(0, row, r.width(), row + 1), 0, true);
+								verify_atlas = true;
+							}
+						}
+						else
+						{
+							g_gs_device->CopyRect(tmp, atlas, drc, 0, row);
+							atlas->TransitionToLayout(GSTextureVK::Layout::VertexReadOnly);
+						}
 					}
 				}
 #endif
-				if (std::getenv("GT4_FLARE_VERIFY_ATLAS") != nullptr)
+				if (!verify_atlas && std::getenv("GT4_FLARE_VERIFY_ATLAS") != nullptr)
 				{
 					if (!m_flare_visibility_atlas)
 						m_flare_visibility_atlas = g_gs_device->CreateTexture(

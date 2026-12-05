@@ -32,9 +32,9 @@ public:
 	friend GSHwHack;
 #ifdef __ANDROID__
 	static void BeginFlareRead(u32 generation, bool gpu_only = false);
-	static void EndGpuOnlyFlareRead();
+	static void EndGpuOnlyFlareRead(const u8* fifo_data);
 	static void QualifyGpuOnlyFlareSource(bool matches);
-	const GSTexture* FindFlareVisibility(u32 generation, u32 pixel) const;
+	const GSTexture* FindFlareVisibility(u32 generation, u32 pixel);
 #endif
 
 	enum
@@ -599,9 +599,11 @@ protected:
 		GSTexture* texture = nullptr;
 		u32 generation = 0;
 		u32 width = 0;
+		bool pending_upload = false;
 	};
 	// GS-thread owned, with exact generation checks on slot reuse.
 	std::array<FlareVisibility, 8> m_flare_visibility{};
+	std::array<std::array<u8, 64 * 4>, 8> m_flare_local_rows{};
 	GSTexture* m_flare_visibility_atlas = nullptr;
 	std::unique_ptr<GSDownloadTexture> m_flare_atlas_verifier;
 #endif

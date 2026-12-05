@@ -4050,6 +4050,12 @@ struct FlarePacketTrace
 };
 thread_local FlarePacketTrace s_flare_packet_trace;
 thread_local bool s_trace_flare_vertices = false;
+
+bool FlareTraceQuiet()
+{
+	static const bool quiet = std::getenv("GT4_FLARE_TRACE_QUIET") != nullptr;
+	return quiet;
+}
 thread_local bool s_apply_flare_vertices = false;
 constexpr u32 kFlareVertexMarker = 1u << 31;
 constexpr u32 kVertexFogMask = 0xffu;
@@ -4076,7 +4082,8 @@ void GSBeginFlarePacketTrace(u32 generation, u32 pixel, u32 qwords)
 			s_trace_flare_vertices = true;
 			s_flare_packet_trace.vertex_tag = kFlareVertexMarker | (generation << 17) | (pixel << 8);
 		}
-		__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
+		if (!FlareTraceQuiet() || !found)
+			__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
 			"gs_flare_snapshot_lookup generation=%u pixel=%u found=%u",
 			generation, pixel, static_cast<unsigned>(found));
 	}
@@ -4089,7 +4096,7 @@ void GSState::FlushPrim()
 		return;
 
 #ifdef __ANDROID__
-	if (auto& trace = s_flare_packet_trace; trace.generation != 0)
+	if (auto& trace = s_flare_packet_trace; trace.generation != 0 && !FlareTraceQuiet())
 	{
 		++trace.flushes;
 		__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
@@ -4150,7 +4157,7 @@ void GSState::FlushPrim()
 	}
 
 #ifdef __ANDROID__
-	if (s_trace_flare_vertices)
+	if (s_trace_flare_vertices && (!s_apply_flare_vertices || !FlareTraceQuiet()))
 	{
 		// The standard index list is expanded to triangles for all triangle modes.
 		u32 tagged = 0;
@@ -5278,7 +5285,7 @@ void GSState::Transfer(const u8* mem, u32 size)
 		~FlareTransferTrace()
 		{
 			const auto& trace = s_flare_packet_trace;
-			if (trace.generation != 0)
+			if (trace.generation != 0 && !FlareTraceQuiet())
 				__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
 					"gs_flare_parse generation=%u pixel=%u qwords=%u parsed=%u before=%u after=%u flushes=%u",
 					trace.generation, trace.pixel, trace.qwords, size, before, state.m_index->tail, trace.flushes);
