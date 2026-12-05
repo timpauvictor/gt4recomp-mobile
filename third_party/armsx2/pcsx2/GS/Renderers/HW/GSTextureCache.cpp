@@ -300,17 +300,41 @@ void GSTextureCache::ReadbackAll()
 #ifdef __ANDROID__
 namespace {
 thread_local u32 s_flare_read_generation;
+thread_local bool s_flare_gpu_only;
+thread_local bool s_flare_gpu_only_copied;
+thread_local bool s_last_target_gpu_only;
 }
 
-void GSTextureCache::BeginFlareRead(u32 generation)
+void GSTextureCache::BeginFlareRead(u32 generation, bool gpu_only)
 {
 	s_flare_read_generation = generation;
+	s_flare_gpu_only = gpu_only;
+	s_flare_gpu_only_copied = false;
+}
+
+void GSTextureCache::QualifyGpuOnlyFlareSource(bool matches)
+{
+	s_flare_gpu_only = s_flare_gpu_only && matches;
+}
+
+void GSTextureCache::EndGpuOnlyFlareRead()
+{
+	__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
+		"gs_flare_gpu_only generation=%u copied=%u", s_flare_read_generation,
+		static_cast<unsigned>(s_flare_gpu_only_copied));
+	BeginFlareRead(0);
 }
 
 const GSTexture* GSTextureCache::FindFlareVisibility(u32 generation, u32 pixel) const
 {
 	const FlareVisibility& entry = m_flare_visibility[generation % m_flare_visibility.size()];
-	return entry.generation == generation && pixel < entry.width ? entry.texture : nullptr;
+	if (entry.generation != generation || pixel >= entry.width)
+		return nullptr;
+#ifdef ENABLE_VULKAN
+	if (!entry.texture && g_gs_device->GetRenderAPI() == RenderAPI::Vulkan)
+		return GSDeviceVK::GetInstance()->GetFlareVertexAtlas();
+#endif
+	return entry.texture;
 }
 #endif
 
@@ -6073,6 +6097,15 @@ void GSTextureCache::InvalidateLocalMem(
 					t->Update();
 
 				Read(t, targetr, force_synchronous);
+#ifdef __ANDROID__
+				if (s_last_target_gpu_only)
+				{
+					// CPU GS memory is still stale. Let a later accurate read download this area.
+					if (exact_bp && read_end <= t->m_end_block)
+						return;
+					continue;
+				}
+#endif
 
 				// Try to cut down how much we read next, if we can.
 				// Fatal Frame reads in vertical strips, SOCOM 2 does horizontal, so we can handle that below.
@@ -8331,6 +8364,9 @@ std::shared_ptr<GSTextureCache::Palette> GSTextureCache::LookupPaletteObject(con
 
 void GSTextureCache::Read(Target* t, const GSVector4i& r, bool force_synchronous)
 {
+#ifdef __ANDROID__
+	s_last_target_gpu_only = false;
+#endif
 	if ((!t->m_dirty.empty() && !t->m_dirty.GetTotalRect(t->m_TEX0, t->m_unscaled_size).rintersect(r).rempty()) || r.width() == 0 || r.height() == 0)
 		return;
 
@@ -8414,6 +8450,30 @@ void GSTextureCache::Read(Target* t, const GSVector4i& r, bool force_synchronous
 
 	const bool direct_read =
 		(t->m_type == RenderTarget && t->m_scale == 1.0f && ps_shader == ShaderConvert::COPY) || cpu_convert_rgb5a1;
+
+#if defined(__ANDROID__) && defined(ENABLE_VULKAN)
+	if (s_flare_gpu_only && g_gs_device->GetRenderAPI() == RenderAPI::Vulkan &&
+		!is_depth && TEX0.PSM == PSMCT32 && ps_shader == ShaderConvert::COPY && t->m_scale == 2.0f &&
+		r.left == 0 && r.top == 0 && r.width() <= 64 && r.height() == 1 && (write_mask & 0xffu) == 0xffu)
+	{
+		if (GSTextureVK* atlas = GSDeviceVK::GetInstance()->GetFlareVertexAtlas())
+		{
+			const u32 row = s_flare_read_generation % m_flare_visibility.size();
+			const GSVector4 destination(0.0f, static_cast<float>(row),
+				static_cast<float>(r.width()), static_cast<float>(row + 1));
+			g_gs_device->StretchRect(t->m_texture, src, atlas, destination, ps_shader, Nearest);
+			GSDeviceVK::GetInstance()->EndRenderPass();
+			atlas->TransitionToLayout(GSTextureVK::Layout::VertexReadOnly);
+			FlareVisibility& entry = m_flare_visibility[row];
+			if (entry.texture && entry.texture != atlas)
+				g_gs_device->Recycle(entry.texture);
+			entry = {nullptr, s_flare_read_generation, static_cast<u32>(r.width())};
+			s_flare_gpu_only_copied = true;
+			s_last_target_gpu_only = true;
+			return;
+		}
+	}
+#endif
 
 	// GSHardwareDownloadMode::Asynchronous: issue the copy into a throwaway staging texture
 	// and retire it at a later VSync, so nothing here ever waits on a fence.

@@ -1016,6 +1016,11 @@ int gt4gs_read_fifo_tagged(void *data, uint32_t qwords, uint32_t flare_generatio
   return s_source->PushReadFifo(static_cast<std::uint8_t *>(data), qwords, flare_generation) ? 1 : 0;
 }
 
+uint64_t gt4gs_read_flare_gpu_only(uint32_t generation) {
+  if (s_source == nullptr || generation == 0) return 0;
+  return s_source->PushReadFifoNoWait(128, generation);
+}
+
 uint64_t gt4gs_read_fifo_nowait(uint32_t qwords) {
   if (s_source == nullptr) return 0;
   return s_source->PushReadFifoNoWait(qwords);

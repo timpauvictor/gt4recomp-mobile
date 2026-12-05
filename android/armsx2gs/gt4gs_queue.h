@@ -102,7 +102,7 @@ class QueueSource final : public Source {
   void PushVsync(bool odd_field);  // waits for frames in flight, as the Windows transport does
   bool PushReadFifo(std::uint8_t *data, std::uint32_t qwords, std::uint32_t flare_generation = 0);  // blocks for the reply; false on timeout
   // Posts the read and returns its request id without waiting; 0 when it was not queued (round 8, flare table).
-  std::uint64_t PushReadFifoNoWait(std::uint32_t qwords);
+  std::uint64_t PushReadFifoNoWait(std::uint32_t qwords, std::uint32_t flare_generation = 0);
   void PushReset(std::uint32_t kind, std::uint32_t path_mask);
   void PushControl(const gs_stream::ControlPayload &control);
   void PushShutdown();

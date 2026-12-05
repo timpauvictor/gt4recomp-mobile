@@ -4803,6 +4803,9 @@ void GSState::InitReadFIFO(u8* mem, int len)
 	if (m_tr.x == sx && m_tr.y == sy)
 	{
 #ifdef __ANDROID__
+		GSTextureCache::QualifyGpuOnlyFlareSource(len == 128 && m_env.TRXDIR.XDIR == 1 &&
+			m_env.BITBLTBUF.SBW == 1 && m_env.BITBLTBUF.SPSM == PSMCT32 &&
+			sx == 0 && sy == 0 && w == 64 && h == 8);
 		if (GSVulkanWaitTiming::Enabled())
 		{
 			__android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",

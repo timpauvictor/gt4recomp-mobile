@@ -31,7 +31,9 @@ class GSTextureCache
 public:
 	friend GSHwHack;
 #ifdef __ANDROID__
-	static void BeginFlareRead(u32 generation);
+	static void BeginFlareRead(u32 generation, bool gpu_only = false);
+	static void EndGpuOnlyFlareRead();
+	static void QualifyGpuOnlyFlareSource(bool matches);
 	const GSTexture* FindFlareVisibility(u32 generation, u32 pixel) const;
 #endif
 

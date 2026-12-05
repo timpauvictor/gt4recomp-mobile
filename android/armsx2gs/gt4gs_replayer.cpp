@@ -363,6 +363,19 @@ bool DoReadFifo(const Record &record) {
   if (record.payload_bytes < sizeof(read)) return false;
   std::memcpy(&read, record.payload, sizeof(read));
   ++s_readbacks;
+  if ((record.flags & proto::kRecordFlagFlareGpuOnly) != 0) {
+    if (read.qwords != kTracedFifoQwords || read.reserved == 0) return false;
+    const u32 generation = read.reserved;
+    MTGS::RunOnGSThread([generation]() {
+      std::array<u8, (kTracedFifoQwords + 1) * 16> ignored{};
+      GSTextureCache::BeginFlareRead(generation, true);
+      GSInitAndReadFIFO(ignored.data(), kTracedFifoQwords);
+      GSTextureCache::EndGpuOnlyFlareRead();
+    });
+    if (s_source != nullptr)
+      s_source->CompleteReadback(read.request_id, 0, proto::kReadbackOk);
+    return true;
+  }
   const u64 bytes = static_cast<u64>(read.qwords) * 16;
   // One extra quadword: some transfers write past the requested size (as in the dump replayer).
   s_readback_buffer.resize(static_cast<size_t>(bytes) + 16);

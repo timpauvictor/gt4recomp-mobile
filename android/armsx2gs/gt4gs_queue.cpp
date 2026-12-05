@@ -194,7 +194,7 @@ bool QueueSource::PushReadFifo(std::uint8_t *data, std::uint32_t qwords, std::ui
   return true;
 }
 
-std::uint64_t QueueSource::PushReadFifoNoWait(std::uint32_t qwords) {
+std::uint64_t QueueSource::PushReadFifoNoWait(std::uint32_t qwords, std::uint32_t flare_generation) {
   if (qwords == 0) return 0;
   std::uint64_t request = 0;
   {
@@ -203,8 +203,10 @@ std::uint64_t QueueSource::PushReadFifoNoWait(std::uint32_t qwords) {
   }
   ReadFifoPayload read{};
   read.qwords = qwords;
+  read.reserved = flare_generation;
   read.request_id = request;
-  if (!Push(static_cast<std::uint16_t>(RecordType::read_fifo), 0, &read, sizeof(read), true)) return 0;
+  const std::uint16_t flags = flare_generation != 0 ? gs_stream::kRecordFlagFlareGpuOnly : 0;
+  if (!Push(static_cast<std::uint16_t>(RecordType::read_fifo), flags, &read, sizeof(read), true)) return 0;
   return request;
 }
 

@@ -78,6 +78,7 @@ enum class RecordType : std::uint16_t {
 };
 
 // Record header flags.
+inline constexpr std::uint16_t kRecordFlagFlareGpuOnly = 1u << 8;  // Host-local tagged FIFO record.
 inline constexpr std::uint16_t kRecordFlagMore = 1u;  // the next record of the same type continues this one (split)
 
 // Every record: this 16-byte header, then `payload_bytes` bytes, then zero padding to a multiple of 16.

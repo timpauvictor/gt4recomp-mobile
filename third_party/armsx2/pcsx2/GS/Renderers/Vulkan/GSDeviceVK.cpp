@@ -3738,7 +3738,7 @@ bool GSDeviceVK::Create(GSVSyncMode vsync_mode, bool allow_present_throttle)
 				"uvec4 color = a_c; ApplyGT4Flare(a_f, color, gl_Position); vsOut.c = vec4(color);") ||
 			!patch("vtx.c = a_c;", "ApplyGT4Flare(a_f, a_c, vtx.p); vtx.c = a_c;"))
 			return false;
-		m_flare_vertex_atlas.reset(static_cast<GSTextureVK*>(CreateTexture(64, 8, 1, GSTexture::Format::Color)));
+		m_flare_vertex_atlas.reset(static_cast<GSTextureVK*>(CreateRenderTarget(64, 8, GSTexture::Format::Color, false)));
 		if (!m_flare_vertex_atlas)
 			return false;
 		m_flare_vertex_atlas->TransitionToLayout(GSTextureVK::Layout::VertexReadOnly);

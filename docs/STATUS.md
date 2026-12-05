@@ -17,7 +17,9 @@ all 120 reference FIFO red-channel rows. The vertex trace found
 zero mixed samples across 56,425 tagged triangles. All 120 rows
 matched after copying to one Vulkan texture. The flare shader
 ran live at 2x with both hybrid fallback pipelines initialized.
-Pixel parity, wait elimination, and the timing trial are pending.
+The GPU-only variant skipped the download for all 120 tagged
+Motegi reads. Pixel parity, unrelated FIFO reply identity, and
+controlled pacing are pending.
 Both broad draw omissions failed output
 parity. The deferred-clear prototype matched full GS memory on
 two fixed captures and reduced renderer-thread CPU time by about

@@ -71,6 +71,21 @@ bool CheckTaggedGif() {
   return true;
 }
 
+bool CheckGpuOnlyReadback() {
+  gt4gs::QueueSource queue("SCUS-97328");
+  const auto request = queue.PushReadFifoNoWait(128, 42);
+  gt4gs::Record record;
+  if (request == 0 || queue.Next(record, nullptr) != gt4gs::Source::NextResult::Record ||
+      record.type != static_cast<std::uint16_t>(gs_stream::RecordType::read_fifo) ||
+      record.flags != gs_stream::kRecordFlagFlareGpuOnly ||
+      record.payload_bytes != sizeof(gs_stream::ReadFifoPayload)) return false;
+  gs_stream::ReadFifoPayload read{};
+  std::memcpy(&read, record.payload, sizeof(read));
+  queue.CompleteReadback(request, 0, gs_stream::kReadbackOk);
+  queue.Release();
+  return read.qwords == 128 && read.reserved == 42 && read.request_id == request;
+}
+
 bool CheckTaggedReadback() {
   gt4gs::QueueSource queue("SCUS-97328");
   std::array<std::uint8_t, 128 * 16> reply{};
@@ -185,6 +200,10 @@ int main() {
   }
   if (!CheckTaggedGif()) {
     std::fputs("Tagged PATH1 lost its pixel, generation, or packet bytes\n", stderr);
+    return 1;
+  }
+  if (!CheckGpuOnlyReadback()) {
+    std::fputs("GPU-only FIFO lost its mode, generation, or request ID\n", stderr);
     return 1;
   }
   if (!CheckTaggedReadback()) {
