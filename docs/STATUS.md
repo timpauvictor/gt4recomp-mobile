@@ -12,8 +12,10 @@ empty GIF tags for 62 naturally zero samples as well as the
 forced-zero branch. A same-input VU comparison matched all
 4,080 visible packet outputs exactly and all 16 natural-zero
 cases semantically. A paired original-packet replay matched all
-124 composed frames, including 52 naturally zero packets. Another
-flare-active scene and broader mixed FIFO identity are open.
+124 composed frames, including 52 naturally zero packets. Adding
+50 ordinary CT32 reads preserved all frames and FIFO hashes.
+Another flare-active scene and mixed reads outside those CT32
+rectangles are open.
 
 Two warm Motegi pairs favored the no-wait flare probe, which also
 hides the effect. Most game-side inputs for the faithful trial
