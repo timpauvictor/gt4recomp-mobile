@@ -36,7 +36,9 @@ reproduced 120 tagged accurate replies and 1,360 consumer
 coordinates at 2x on the Retroid. Host fixtures verified typed
 PATH1 flare provenance through the MTVU journal. The Android
 game library links the matching tagged GIF forwarding path.
-Live VIF/VU tagging and ordered GPU substitution remain open.
+Live VIF/VU tagging reached the renderer for 3,396 PATH1
+packets in an accurate 2x Motegi run. Ordered GPU substitution
+and broader consumer qualification remain open.
 
 Two warm Motegi pairs favored the no-wait flare probe, which also
 hides the effect. Most game-side inputs for the faithful trial

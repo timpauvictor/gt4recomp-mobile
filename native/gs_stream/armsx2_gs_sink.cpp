@@ -4,6 +4,7 @@
 // Nothing here knows ARMSX2 or PCSX2: only the flat C ABI of android/armsx2gs/gt4gs_api.h. See armsx2_gs_sink.hpp.
 
 #include "armsx2_gs_sink.hpp"
+#include "mtvu_flare_trace.hpp"
 #include "armsx2_flare.hpp"
 #include "gs_stream_client.hpp"
 
@@ -215,6 +216,7 @@ void read_fifo(std::uint8_t *data, std::uint32_t qwords) {
     // posted to the library without waiting (the late reply is discarded). Every other read keeps the blocking drain.
     static std::uint64_t flare_zero_answers = 0;
     if (armsx2::answer_flare_table_with_zeros(data, qwords, hide_flares_requested(), lib.read_fifo_nowait)) {
+      gt4::mtvu::observe_accurate_flare_reply(nullptr, 0);
       const std::uint64_t answered = ++flare_zero_answers;
       if (answered == 1)
         std::fprintf(stderr, "[gs] flare table answered as zeros\n");
@@ -224,10 +226,12 @@ void read_fifo(std::uint8_t *data, std::uint32_t qwords) {
       return;
     }
     const std::uint32_t generation = lib.read_fifo_tagged ? take_flare_generation(data, qwords) : 0;
-    if (generation != 0)
-      lib.read_fifo_tagged(data, qwords, generation);
-    else
+    if (generation != 0) {
+      const bool answered = lib.read_fifo_tagged(data, qwords, generation) != 0;
+      gt4::mtvu::observe_accurate_flare_reply(data, answered ? generation : 0);
+    } else {
       lib.read_fifo(data, qwords);
+    }
     return;
   }
   if (data != nullptr) std::memset(data, 0, static_cast<std::size_t>(qwords) * 16u);
@@ -239,11 +243,13 @@ void vsync(bool odd_field) {
 }
 
 void gs_reset() {
+  gt4::mtvu::observe_accurate_flare_reply(nullptr, 0);
   Library &lib = library();
   if (lib.usable) lib.reset(1);
 }
 
 void gif_reset() {
+  gt4::mtvu::observe_accurate_flare_reply(nullptr, 0);
   Library &lib = library();
   if (lib.usable) lib.reset(2);
 }

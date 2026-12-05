@@ -3,6 +3,7 @@
 #include "mtvu_runtime.hpp"
 
 #include "mtvu_journal.hpp"
+#include "mtvu_flare_trace.hpp"
 #include "mtvu_measure.hpp"
 #include "mtvu_ring.hpp"
 #include "mtvu_vif_batch.hpp"
@@ -151,6 +152,25 @@ struct Runtime {
   const std::uint8_t *table_dest = nullptr;
   std::size_t table_bytes = 0;
   std::uint64_t table_ticket = 0;
+#if defined(__ANDROID__)
+  struct FlareRef {
+    std::uint64_t job;
+    std::size_t payload_offset;
+    std::uint32_t generation;
+    std::uint16_t first_pixel;
+  };
+  const std::uint8_t *flare_table_address = nullptr;
+  std::uint32_t flare_generation = 0;
+  std::array<std::uint8_t, 2048> flare_table{};
+  std::vector<FlareRef> flare_batch_refs;
+  std::deque<FlareRef> flare_job_refs;
+  std::mutex flare_refs_mutex;
+  std::vector<FlareRef> flare_worker_refs;
+  const FlareRef *flare_active_ref = nullptr;
+  const std::uint8_t *flare_active_bytes = nullptr;
+  FlareProvenance flare_sample{};
+  std::uint32_t flare_pc = 0;
+#endif
   std::vector<TablePatch> batch_patches;
   std::mutex job_patches_mutex;
   std::deque<TablePatch> job_patches;
@@ -248,16 +268,56 @@ void apply_table_patches(Runtime &r, std::uint64_t job, std::vector<std::uint8_t
   }
 }
 
+#if defined(__ANDROID__)
+bool flare_trace_enabled() {
+  static const bool enabled = [] {
+    const char *value = std::getenv("GT4_FLARE_PRODUCER_TRACE");
+    return value && std::strcmp(value, "1") == 0;
+  }();
+  return enabled;
+}
+
+// Rebind provenance to one worker job. The VIF packet slices borrow its payload.
+void prepare_flare_job(Runtime &r, std::uint64_t job) {
+  r.flare_worker_refs.clear();
+  r.flare_active_ref = nullptr;
+  r.flare_sample = {};
+  r.flare_pc = 0;
+  const std::lock_guard lock(r.flare_refs_mutex);
+  while (!r.flare_job_refs.empty() && r.flare_job_refs.front().job == job) {
+    r.flare_worker_refs.push_back(r.flare_job_refs.front());
+    r.flare_job_refs.pop_front();
+  }
+}
+#endif
+
+void run_vif_packet(Runtime &r, const std::uint8_t *data, std::uint32_t qwc, std::size_t offset) {
+#if defined(__ANDROID__)
+  if (qwc == 1) {
+    for (const auto &ref : r.flare_worker_refs) {
+      if (ref.payload_offset != offset) continue;
+      r.flare_active_ref = &ref;
+      r.flare_active_bytes = data;
+      break;
+    }
+  }
+#else
+  (void)offset;
+#endif
+  r.donor.worker_vif_packet(data, qwc);
+}
 void run_job(Runtime &r, RecordKind kind, const std::vector<std::uint8_t> &payload) {
   switch (kind) {
     case RecordKind::VifPacket:
-      r.donor.worker_vif_packet(payload.data(), static_cast<std::uint32_t>(payload.size() / 16));
+      run_vif_packet(r, payload.data(), static_cast<std::uint32_t>(payload.size() / 16), 0);
       break;
     case RecordKind::VifBatch: {
       // TASK-084 step 1: replay the chain's packets in order through the single-packet entry point, so the worker runs
       // exactly the same VIF1 command sequence as before; only the job boundary (and the wake-ups) changed.
       walk_vif_batch(payload.data(), payload.size(),
-                     [&r](const std::uint8_t *data, std::uint32_t qwc) { r.donor.worker_vif_packet(data, qwc); });
+                     [&r, &payload](const std::uint8_t *data, std::uint32_t qwc) {
+                       run_vif_packet(r, data, qwc, static_cast<std::size_t>(data - payload.data()));
+                     });
       break;
     }
     case RecordKind::VifWrite: {
@@ -311,6 +371,9 @@ void worker_main() {
     if (!r.worker_failed.load(std::memory_order_acquire)) {
       try {
         apply_table_patches(r, header.job, payload);
+#if defined(__ANDROID__)
+        if (r.donor.render_flare_gif && !r.direct && flare_trace_enabled()) prepare_flare_job(r, header.job);
+#endif
         run_job(r, kind, payload);
       } catch (...) {
         r.worker_error = std::current_exception();
@@ -587,6 +650,29 @@ bool on_worker() { return t_on_worker; }
 
 namespace {
 
+#if defined(__ANDROID__)
+void note_flare_ref(Runtime &r, const std::uint8_t *data, std::size_t bytes, std::size_t offset) {
+  if (!r.flare_table_address || bytes != 16) return;
+  const auto address = reinterpret_cast<std::uintptr_t>(data);
+  const auto table = reinterpret_cast<std::uintptr_t>(r.flare_table_address);
+  if (address < table) return;
+  const auto distance = address - table;
+  if (distance > r.flare_table.size() - bytes || distance % 16 != 0 ||
+      std::memcmp(data, r.flare_table.data() + distance, bytes) != 0) return;
+  r.flare_batch_refs.push_back({0, offset, r.flare_generation, static_cast<std::uint16_t>(distance / 4)});
+}
+
+void post_flare_refs(Runtime &r, std::uint64_t job) {
+  if (r.flare_batch_refs.empty()) return;
+  const std::lock_guard lock(r.flare_refs_mutex);
+  for (auto &ref : r.flare_batch_refs) {
+    ref.job = job;
+    r.flare_job_refs.push_back(ref);
+  }
+  r.flare_batch_refs.clear();
+}
+#endif
+
 // IN-522, on the EE: the part of a VIF packet at `data` that comes from the pending table, at this offset of its payload.
 void note_table_copy(Runtime &r, const std::uint8_t *data, std::size_t bytes, std::size_t payload_offset,
                      std::vector<Runtime::TablePatch> &out) {
@@ -618,6 +704,34 @@ void post_table_patches(Runtime &r, std::uint64_t job, std::vector<Runtime::Tabl
 }
 
 }  // namespace
+
+#if defined(__ANDROID__)
+void observe_accurate_flare_reply(const std::uint8_t *data, std::uint32_t generation) {
+  Runtime &r = rt();
+  if (!r.donor.render_flare_gif || r.direct || !flare_trace_enabled()) return;
+  r.flare_table_address = generation != 0 ? data : nullptr;
+  r.flare_generation = generation;
+  if (r.flare_table_address) std::memcpy(r.flare_table.data(), data, r.flare_table.size());
+}
+
+void observe_flare_vu_entry(std::uint32_t pc) {
+  if (!t_on_worker) return;
+  Runtime &r = rt();
+  r.flare_pc = pc;
+  // The measured flare geometry is emitted by the 0x2300 continuation.
+  if (pc != 0x2300) r.flare_sample = {};
+}
+
+void observe_flare_vu_sample(const std::uint8_t *rgba, std::uint16_t lane) {
+  if (!t_on_worker) return;
+  Runtime &r = rt();
+  const auto *ref = r.flare_active_ref;
+  r.flare_active_ref = nullptr;
+  if (ref && lane < 4 && std::memcmp(rgba, r.flare_active_bytes, 16) == 0) {
+    r.flare_sample = {ref->generation, static_cast<std::uint16_t>(ref->first_pixel + lane)};
+  }
+}
+#endif
 
 void note_deferred_table(const std::uint8_t *dest, std::size_t bytes, std::uint64_t ticket) {
   Runtime &r = rt();
@@ -652,6 +766,10 @@ void post_vif_packet(const std::uint8_t *data, std::uint32_t qwc) {
     gt4::perf::frame_counters().vif_job_bytes += 4 + bytes;
     note_table_copy(r, data, bytes, 0, r.batch_patches);
     post_table_patches(r, job, r.batch_patches);
+#if defined(__ANDROID__)
+    note_flare_ref(r, data, bytes, 0);
+    post_flare_refs(r, job);
+#endif
     r.journal->post_job(RecordKind::VifPacket, job, data, bytes);
     r.journal->drain(false);
     rethrow_worker_error();
@@ -661,6 +779,9 @@ void post_vif_packet(const std::uint8_t *data, std::uint32_t qwc) {
   // below one job per packet; the journal placeholder keeps its position in the stream.
   if (!r.vif_batch.empty() && r.vif_batch.size() + 4 + bytes > kVifBatchBytes) flush_vif_chain();
   note_table_copy(r, data, bytes, r.vif_batch.size() + 4, r.batch_patches);
+#if defined(__ANDROID__)
+  note_flare_ref(r, data, bytes, r.vif_batch.size() + 4);
+#endif
   r.vif_batch.append(data, qwc);
 }
 
@@ -673,6 +794,9 @@ void flush_vif_chain() {
   gt4::perf::frame_counters().vif_jobs += 1;
   gt4::perf::frame_counters().vif_job_bytes += r.vif_batch.size();
   post_table_patches(r, job, r.batch_patches);
+#if defined(__ANDROID__)
+  post_flare_refs(r, job);
+#endif
   r.journal->post_job(RecordKind::VifBatch, job, r.vif_batch.payload(), r.vif_batch.size());
   r.vif_batch.reset();
   r.journal->drain(false);
@@ -938,6 +1062,15 @@ void vblank_sync() {
 }
 
 void worker_gif(int path, const std::uint8_t *data, std::uint32_t qwc) {
+#if defined(__ANDROID__)
+  const Runtime &r = rt();
+  if (t_on_worker && path == 1 && r.flare_sample.generation != 0 &&
+      ((r.flare_pc == 0x2300 && (qwc == 187 || qwc == 121 || qwc == 85)) ||
+       (r.flare_pc == 0x16f8 && qwc == 1))) {
+    worker_gif_with_flare(path, data, qwc, r.flare_sample);
+    return;
+  }
+#endif
   worker_gif_with_flare(path, data, qwc, {});
 }
 
