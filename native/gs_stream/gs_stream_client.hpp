@@ -81,8 +81,12 @@ const char *privileged_register_name(int index);
 bool read_fifo(std::uint8_t *data, std::uint32_t qwords);
 // TASK-116 step 0 (P0 gate): the guest RAM window used to report a READ_FIFO destination as an EE address in the
 // GT4_GS_READBACK_LOG lines. native/game_main.cpp sets it once from ps2::g_ram; unset, the destination is reported as 0.
-// A probe aid only: read_fifo itself does not look at it.
+// The stream diagnostics use it to resolve a host pointer to its guest address.
 void set_guest_ram(std::uint8_t *base, std::uint32_t size);
+
+// Diagnostic only. A tagged request must use the exact guest destination and table size.
+void note_flare_table(std::uint32_t guest_base, std::uint32_t generation);
+std::uint32_t take_flare_generation(const std::uint8_t *destination, std::uint32_t qwords);
 
 // TASK-116 step 1 (rc6): the flare readback answered locally in Performance mode (gt4-gs HWDownloadMode 2). The game
 // must not wait for the GS process to render and download the per-frame 2 KiB flare visibility table: only that

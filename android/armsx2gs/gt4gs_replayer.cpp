@@ -346,6 +346,12 @@ bool DoReadFifo(const Record &record) {
   const u64 setup_ns = s_readback_setup_ns;
   s_readback_setup_ns = 0;
   MTGS::InitAndReadFIFO(s_readback_buffer.data(), read.qwords);
+  if (read.reserved != 0 && read.qwords == kTracedFifoQwords) {
+    const std::string hash = SHA256Digest::HashHex(s_readback_buffer.data(), static_cast<size_t>(bytes));
+    __android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",
+                        "gs_flare_read generation=%u request=%" PRIu64 " qwords=%u sha256=%s",
+                        read.reserved, static_cast<uint64_t>(read.request_id), read.qwords, hash.c_str());
+  }
   if (trace_begin != 0) {
     const u64 trace_end = GSVulkanWaitTiming::MonotonicNanoseconds();
     __android_log_print(ANDROID_LOG_INFO, "GT4VulkanTiming",

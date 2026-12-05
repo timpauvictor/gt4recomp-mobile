@@ -42,6 +42,35 @@ bool CheckQueueTiming() {
          next->async_readback_reply.count == 0;
 }
 
+bool CheckTaggedReadback() {
+  gt4gs::QueueSource queue("SCUS-97328");
+  std::array<std::uint8_t, 128 * 16> reply{};
+  auto producer = std::async(std::launch::async, [&] {
+    return queue.PushReadFifo(reply.data(), 128, 42);
+  });
+  gt4gs::Record record;
+  if (queue.Next(record, nullptr) != gt4gs::Source::NextResult::Record ||
+      record.type != static_cast<std::uint16_t>(gs_stream::RecordType::read_fifo) ||
+      record.payload_bytes != sizeof(gs_stream::ReadFifoPayload)) {
+    queue.Abort("test: missing tagged read");
+    return false;
+  }
+  gs_stream::ReadFifoPayload read{};
+  std::memcpy(&read, record.payload, sizeof(read));
+  std::uint64_t capacity = 0;
+  std::uint8_t* data = queue.ResponseArea(&capacity);
+  if (read.qwords != 128 || read.reserved != 42 || data == nullptr || capacity < reply.size()) {
+    queue.Abort("test: invalid tagged read");
+    return false;
+  }
+  std::memset(data, 0xA5, reply.size());
+  queue.CompleteReadback(read.request_id, reply.size(), gs_stream::kReadbackOk);
+  queue.Release();
+  std::array<std::uint8_t, 128 * 16> expected;
+  expected.fill(0xA5);
+  return producer.get() && reply == expected;
+}
+
 bool CheckFramesInFlight(std::uint32_t requested_limit, std::uint32_t expected_limit) {
   using namespace std::chrono_literals;
   gt4gs::QueueSource queue("SCUS-97328", true, requested_limit);
@@ -123,6 +152,10 @@ int main() {
   }
   if (queue.TakeTimingWindow(1) || !CheckQueueTiming()) {
     std::fputs("Queue timing opt-in, counters, or window reset failed\n", stderr);
+    return 1;
+  }
+  if (!CheckTaggedReadback()) {
+    std::fputs("Tagged FIFO lost its generation or reply bytes\n", stderr);
     return 1;
   }
   if (!CheckFramesInFlight(2, 2) || !CheckFramesInFlight(3, 3) || !CheckFramesInFlight(4, 2)) {

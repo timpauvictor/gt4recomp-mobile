@@ -1000,11 +1000,15 @@ void gt4gs_vsync(int odd_field) {
 }
 
 int gt4gs_read_fifo(void *data, uint32_t qwords) {
+  return gt4gs_read_fifo_tagged(data, qwords, 0);
+}
+
+int gt4gs_read_fifo_tagged(void *data, uint32_t qwords, uint32_t flare_generation) {
   if (s_source == nullptr) {
     if (data != nullptr) std::memset(data, 0, static_cast<std::size_t>(qwords) * 16u);
     return 0;
   }
-  return s_source->PushReadFifo(static_cast<std::uint8_t *>(data), qwords) ? 1 : 0;
+  return s_source->PushReadFifo(static_cast<std::uint8_t *>(data), qwords, flare_generation) ? 1 : 0;
 }
 
 uint64_t gt4gs_read_fifo_nowait(uint32_t qwords) {

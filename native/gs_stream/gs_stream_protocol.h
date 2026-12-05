@@ -141,7 +141,7 @@ static_assert(sizeof(VsyncPayload) == 16);
 // writes `qwords * 16` bytes into the response area and completes `request_id` in the control block.
 struct ReadFifoPayload {
   std::uint32_t qwords;  // at most response_capacity / 16
-  std::uint32_t reserved;
+  std::uint32_t reserved;  // Android in-process accurate-read trace: flare generation, zero for ordinary reads.
   std::uint64_t request_id;  // equals the control block readback_request value set for this read
 };
 static_assert(sizeof(ReadFifoPayload) == 16);

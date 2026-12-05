@@ -4,8 +4,9 @@ Two warm Motegi pairs favored the no-wait flare probe, which also
 hides the effect. Most game-side inputs for the faithful trial
 were regenerated and verified. A separately pinned recovery build
 booted and completed the 2x Motegi smoke test. The EE trace
-matched 120 flare-table generations to 1,359 measured consumers.
-Renderer-side FIFO and draw ownership still need explicit tags. Both broad draw omissions failed output
+matched 120 flare-table generations to 120 real FIFO replies and
+checked 1,360 consumer coordinates. VU draw ownership is pending.
+Both broad draw omissions failed output
 parity. The deferred-clear prototype matched full GS memory on
 two fixed captures and reduced renderer-thread CPU time by about
 2.3% in the paired Motegi replay. Live Motegi pacing was mixed

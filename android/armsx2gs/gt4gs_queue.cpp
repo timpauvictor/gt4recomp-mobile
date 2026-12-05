@@ -151,7 +151,7 @@ void QueueSource::PushVsync(bool odd_field) {
   }
 }
 
-bool QueueSource::PushReadFifo(std::uint8_t *data, std::uint32_t qwords) {
+bool QueueSource::PushReadFifo(std::uint8_t *data, std::uint32_t qwords, std::uint32_t flare_generation) {
   const std::uint64_t bytes = static_cast<std::uint64_t>(qwords) * 16u;
   std::uint64_t request = 0;
   {
@@ -160,6 +160,7 @@ bool QueueSource::PushReadFifo(std::uint8_t *data, std::uint32_t qwords) {
   }
   ReadFifoPayload read{};
   read.qwords = qwords;
+  read.reserved = flare_generation;
   read.request_id = request;
   if (!Push(static_cast<std::uint16_t>(RecordType::read_fifo), 0, &read, sizeof(read)) || bytes == 0) {
     if (data != nullptr && bytes != 0) std::memset(data, 0, static_cast<std::size_t>(bytes));

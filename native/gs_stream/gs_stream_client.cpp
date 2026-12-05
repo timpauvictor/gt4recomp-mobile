@@ -117,6 +117,15 @@ std::atomic<std::uint64_t> g_display_aspect_wanted{0};
 // TASK-116 step 0 (P0 gate): the guest RAM window of the readback log's destination column (set_guest_ram).
 std::uint8_t *g_guest_ram = nullptr;
 std::uint32_t g_guest_ram_size = 0;
+
+// TASK-116 step 0: the EE RAM address of a host pointer into guest RAM (0 outside it; the probe's destination column).
+std::uint32_t guest_address(const std::uint8_t *address) {
+  if (!g_guest_ram) return 0;
+  const auto value = reinterpret_cast<std::uintptr_t>(address);
+  const auto base = reinterpret_cast<std::uintptr_t>(g_guest_ram);
+  return value >= base && value - base < g_guest_ram_size ? static_cast<std::uint32_t>(value - base) : 0;
+}
+
 // TASK-116 step 1: the MTVU journal services of the local flare answer (set_readback_journal).
 ReadbackJournal g_readback_journal{};
 
@@ -304,14 +313,6 @@ std::string ascii(const char *text, std::size_t size) {
   std::size_t length = 0;
   while (length < size && text[length]) ++length;
   return std::string(text, length);
-}
-
-// TASK-116 step 0: the EE RAM address of a host pointer into guest RAM (0 outside it; the probe's destination column).
-std::uint32_t guest_address(const std::uint8_t *address) {
-  if (!g_guest_ram) return 0;
-  const auto value = reinterpret_cast<std::uintptr_t>(address);
-  const auto base = reinterpret_cast<std::uintptr_t>(g_guest_ram);
-  return value >= base && value - base < g_guest_ram_size ? static_cast<std::uint32_t>(value - base) : 0;
 }
 
 // TASK-059: the GS process path. GT4_GS_PROCESS wins; otherwise <executable folder>\gs\gt4-gs.exe (install_paths.cpp)
@@ -1451,7 +1452,29 @@ bool read_fifo(std::uint8_t *data, std::uint32_t qwords) {
   return c ? c->read_fifo(data, qwords) : false;
 }
 
+namespace {
+struct FlareDestination {
+  std::uint32_t address = 0;
+  std::uint32_t generation = 0;
+};
+thread_local FlareDestination flare_destination;
+}
+
+void note_flare_table(std::uint32_t guest_base, std::uint32_t generation) {
+  flare_destination = {guest_base & 0x1fffffffu, generation};
+}
+
+std::uint32_t take_flare_generation(const std::uint8_t *destination, std::uint32_t qwords) {
+  if (flare_destination.generation == 0 || flare_destination.address == 0 ||
+      qwords != 128 || guest_address(destination) != flare_destination.address)
+    return 0;
+  const std::uint32_t generation = flare_destination.generation;
+  flare_destination = {};
+  return generation;
+}
+
 void set_guest_ram(std::uint8_t *base, std::uint32_t size) {
+  flare_destination = {};
   g_guest_ram = base;
   g_guest_ram_size = size;
 }

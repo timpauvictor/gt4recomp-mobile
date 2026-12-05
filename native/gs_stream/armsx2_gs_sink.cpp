@@ -34,6 +34,7 @@ using GifFn = void (*)(int path, const void *data, std::uint32_t bytes);
 using PrivFn = void (*)(std::uint32_t address, std::uint64_t value);
 using VsyncFn = void (*)(int odd_field);
 using ReadFifoFn = int (*)(void *data, std::uint32_t qwords);
+using ReadFifoTaggedFn = int (*)(void *data, std::uint32_t qwords, std::uint32_t flare_generation);
 using ReadFifoNowaitFn = std::uint64_t (*)(std::uint32_t qwords);
 using ResetFn = void (*)(int kind);
 using AspectFn = void (*)(int fill, std::uint32_t ratio_millionths);
@@ -64,6 +65,7 @@ struct Library {
   PrivFn privileged = nullptr;
   VsyncFn vsync = nullptr;
   ReadFifoFn read_fifo = nullptr;
+  ReadFifoTaggedFn read_fifo_tagged = nullptr;
   ReadFifoNowaitFn read_fifo_nowait = nullptr;
   ResetFn reset = nullptr;
   AspectFn display_aspect = nullptr;
@@ -96,6 +98,7 @@ Library &library() {
     out.privileged = reinterpret_cast<PrivFn>(resolve("gt4gs_privileged"));
     out.vsync = reinterpret_cast<VsyncFn>(resolve("gt4gs_vsync"));
     out.read_fifo = reinterpret_cast<ReadFifoFn>(resolve("gt4gs_read_fifo"));
+    out.read_fifo_tagged = reinterpret_cast<ReadFifoTaggedFn>(resolve("gt4gs_read_fifo_tagged"));
     out.read_fifo_nowait = reinterpret_cast<ReadFifoNowaitFn>(resolve("gt4gs_read_fifo_nowait"));
     out.reset = reinterpret_cast<ResetFn>(resolve("gt4gs_reset"));
     out.display_aspect = reinterpret_cast<AspectFn>(resolve("gt4gs_display_aspect"));
@@ -218,7 +221,11 @@ void read_fifo(std::uint8_t *data, std::uint32_t qwords) {
                      static_cast<unsigned long long>(answered));
       return;
     }
-    lib.read_fifo(data, qwords);
+    const std::uint32_t generation = lib.read_fifo_tagged ? take_flare_generation(data, qwords) : 0;
+    if (generation != 0)
+      lib.read_fifo_tagged(data, qwords, generation);
+    else
+      lib.read_fifo(data, qwords);
     return;
   }
   if (data != nullptr) std::memset(data, 0, static_cast<std::size_t>(qwords) * 16u);
