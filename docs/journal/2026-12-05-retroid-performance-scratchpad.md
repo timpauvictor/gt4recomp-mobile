@@ -1980,3 +1980,26 @@ ahead of service. Treat 12 reads as a possible batching cohort
 only after proving which sources are ready before the earliest
 guest reply is due.
 [Vulkan submission order and memory dependencies](https://docs.vulkan.org/spec/latest/chapters/synchronization.html)
+
+### Native-size intermediate effects at 2×
+
+The [GS scaling classifier](../../third_party/armsx2/pcsx2/GS/Renderers/HW/GSRendererHW.cpp#L12855)
+already has native-scaling heuristics with exclusions for overlapping
+self-samples, mipmapping and indexed cases. There is also a much
+narrower native colclip counter route. The caller requires a fresh
+convert-and-resolve draw without destination alpha, feedback
+barriers or a second pass. The Vulkan route may downsample the
+depth target, draw at native size and resolve back with point
+sampling. Those conversion passes can consume some of the savings.
+[Counter draw qualifier](../../third_party/armsx2/pcsx2/GS/Renderers/HW/GSRendererHW.cpp#L11574)
+[Vulkan native counter draw](../../third_party/armsx2/pcsx2/GS/Renderers/Vulkan/GSDeviceVK.cpp#L10366)
+
+Count actual eligible and rejected draws on one measured expensive
+effect. Compare complete chain cost: source convert, depth copy,
+native draw, resolve and later consumers. Keep main rendering at
+2× for the isolated comparison. First qualify a route that is
+already native-grid in its sampled/observed semantics, or record a
+visual change explicitly for an optional mode. A smaller target
+alone does not prove equivalence for depth coverage, feedback,
+field/camera changes or readbacks. Preserve the same guest-visible
+FIFO and race state. [Khronos bandwidth guidance for tiled GPUs](https://docs.vulkan.org/guide/latest/tile_based_rendering_best_practices.html)
