@@ -1787,3 +1787,28 @@ overwritten before any shadow use on every reachable path.
   [Emitter state and exit sequence](../../tools/vu_recomp/src/vurecomp.cpp#L966)
   [VU corpus differential controls](../../tools/vu_recomp/tests/corpus_differential_tests.cpp)
   [LLVM memory and alias analysis](https://www.llvm.org/docs/MemorySSA.html)
+
+### GS texture hash memo hit cost
+
+The [texture hash memo](../../third_party/armsx2/pcsx2/GS/Renderers/HW/GSTextureCache.cpp#L10829)
+is a 32-entry direct-mapped table. It verifies a matching key by
+walking every referenced mip's pages and checking their write stamps.
+Separately, [the block hash cache](../../third_party/armsx2/pcsx2/GS/Renderers/HW/GSTextureCache.cpp#L135)
+can reuse individual raw indexed blocks. [Write tracking](../../third_party/armsx2/pcsx2/GS/GSLocalMemory.h#L659)
+deliberately overmarks in ambiguous cases. Clearing a block's dirty
+bit after rehashing is not proof that an older window hash is valid.
+
+- Measure key matches, slot collisions, page-walk counts and
+  invalidations by unrelated writes before changing granularity.
+  On a matching entry from the same memory identity, an unchanged
+  global write sequence can skip the page walk. When that sequence
+  has advanced, retain the page check. Verify the exact stamp
+  captured on creation and keep memory replacement/reset behavior.
+- If collisions dominate, test higher associativity independently
+  of the sequence shortcut. If false invalidations dominate,
+  first check whether the existing block cache already limits the
+  rehash cost. Tighter per-block window validity needs persistent
+  version evidence rather than dirty bits another lookup can clear.
+  Check wrap and aliases, raw CPU stores, writebacks and mip
+  windows through hash verification plus frame/FIFO parity.
+  [LLVM compact hash table design](https://llvm.org/doxygen/DenseMap_8h.html)
