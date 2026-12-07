@@ -1760,3 +1760,30 @@ timers, instrument init work first. Consider transfer queues only
 if useful overlap remains and the device exposes a suitable queue;
 measure semaphore and ownership overhead.
 [Khronos synchronization and texture streaming](https://docs.vulkan.org/tutorial/latest/Building_a_Simple_Engine/Advanced_Topics/Synchronization_and_Streaming.html)
+
+### Generated VU register work after AOT selection
+
+[The emitter](../../tools/vu_recomp/src/vurecomp.cpp#L941) initializes
+normalized shadows for vector registers read by the program, updates
+them after applicable raw or normalized writes, and localizes VI
+registers. The raw architectural register values still matter at exits.
+A candidate smaller than general register allocation is to avoid
+initial shadow normalization for a register whose lanes are all
+overwritten before any shadow use on every reachable path.
+
+- Inspect AArch64 output for one sampled hot program first. The host
+  optimizer may already remove the entry load and normalization when
+  the overwrite is evident. If it does not, use conservative
+  lane-level liveness through branches and delay slots, including
+  same-instruction upper reads before a lower write and masked upper
+  writes. A full overwrite on one path cannot eliminate a needed
+  incoming value on another.
+- Keep raw values, flags and the exact state at budget exit or
+  interpreter handoff. Test budget exhaustion before the first write,
+  partial destination masks, fallbacks and delayed branches alongside
+  normal completion and XGKICK bytes. Measure instructions and spills
+  as well as runtime. Removing one normalization can shift register
+  pressure in either direction.
+  [Emitter state and exit sequence](../../tools/vu_recomp/src/vurecomp.cpp#L966)
+  [VU corpus differential controls](../../tools/vu_recomp/tests/corpus_differential_tests.cpp)
+  [LLVM memory and alias analysis](https://www.llvm.org/docs/MemorySSA.html)
