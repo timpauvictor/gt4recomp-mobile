@@ -1680,3 +1680,33 @@ a separate tradeoff in peak live resources and input-to-display
 age. Keep the guest queue limits and swapchain size fixed for that
 comparison, and preserve all per-slot fence lifetimes.
 [Khronos fence-based resource reuse](https://docs.vulkan.org/samples/latest/samples/performance/wait_idle/README.html)
+
+### Match parity coverage to the optimization
+
+- **Renderer-only candidates.** The
+  [fixed-stream parity tool](../../android/tools/compare_gs_parity.py)
+  requires frame boundaries and compares packet IDs, dimensions
+  and hashes. FIFO comparison is optional. For any texture,
+  overlap, feedback or readback change, require the expected
+  nonzero FIFO count from fixture metadata and compare exact bytes
+  at the tool's logged packet boundaries. Use a deliberate single
+  reply or frame mismatch as a negative control. Replay holds input
+  from upstream fixed, so it does not exercise guest decisions
+  that depend on newly returned bytes.
+- **Guest-facing changes.** Use same-input live comparisons after
+  fixed-stream qualification. The
+  [race comparator](../../android/tools/compare_bspec_simulation.py#L10)
+  checks endpoints, clock advance and equal VBlank key sets. Two
+  logs with the same interior missing rows can still pass. If an
+  experiment requires every VBlank, also compare each key set with
+  the full expected interval. Add exact IRQ, audio or SIF traces
+  for changes those state digests cannot observe. The composed
+  GS frame reader separately requires all requested ordinals.
+- **Separate correctness capture from performance capture.** The
+  [live hash path](../../android/armsx2gs/gt4gs_replayer.cpp#L378)
+  obtains image snapshots. That can induce work and waits a normal
+  play frame would not encounter. Run image and FIFO hashing for
+  parity, then use matched low-overhead timing for pacing.
+  For Vulkan lifetime changes, validation is an additional control
+  for synchronization hazards, with same-input bytes still required.
+  [Khronos synchronization validation guidance](https://docs.vulkan.org/tutorial/latest/ML_Inference/Vulkan_Compute_for_ML/06_synchronization.html)
