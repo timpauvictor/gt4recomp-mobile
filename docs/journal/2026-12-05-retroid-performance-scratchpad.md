@@ -1955,3 +1955,28 @@ generator, which can round differently between levels. Compare
 odd dimensions, one-pixel axes, uploads since last use, and
 mip-selected draws. Verify every generated level and preserve
 the final image layout. [Khronos runtime mip generation](https://docs.vulkan.org/samples/latest/samples/api/texture_mipmap_generation/README.html)
+
+### Motegi producer lead versus GPU readiness
+
+The [EE tracing generator](../../scripts/prepare_android_flare_trace.py#L39)
+inserts a hook at descriptor construction. The
+[hook](../../android/native/fifo_producer_trace.inc#L18) records caller,
+source base, destination and extent for the three observed CT16
+shapes. It does not observe the last source write. The earlier
+38–56 ms median EE descriptor lead and 8–51 µs GS setup lead
+therefore bound different parts of the pipeline.
+
+Use an early producer hint first for work independent of pixel
+contents, such as obtaining a format-compatible staging slot or
+preparing the conversion pipeline. Give the hint a sequence and
+validate the complete eventual transfer identity. Next trace the
+last relevant source write through both renderer queues, the
+first safe pass boundary, and when the actual copy begins. If it
+becomes available before ordered FIFO service, a speculative copy
+must still be discarded on any intervening overlapping writer or
+descriptor mismatch and the exact path must remain available. If
+there is no meaningful safe lead, prioritize reducing the work
+ahead of service. Treat 12 reads as a possible batching cohort
+only after proving which sources are ready before the earliest
+guest reply is due.
+[Vulkan submission order and memory dependencies](https://docs.vulkan.org/spec/latest/chapters/synchronization.html)
