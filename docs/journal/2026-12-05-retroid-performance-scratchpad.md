@@ -1297,3 +1297,44 @@ keys its positive and negative slots on that generation.
   helps only if table search is material compared with reachability
   and digest cost.
   [LLVM compact hash table tradeoffs](https://llvm.org/doxygen/DenseMap_8h.html)
+
+### Timing attribution and comparison coverage
+
+[The Android submit trace](../../third_party/armsx2/pcsx2/GS/Renderers/Vulkan/GSDeviceVK.cpp#L2305)
+reads completed timestamp queries without a wait flag. Its query pair
+brackets the draw command buffer. An optional initial upload buffer
+can precede it. Only the final submit can acquire the optional
+GPU-end-to-monotonic calibration in this path, and the trace records
+its deviation. [The frame join](../../android/tools/analyze_gpu_frames.py#L69)
+requires a contiguous submit range and one final submit and already
+marks dedicated uploads excluded.
+
+- **Separate work from deadline residence.** A sum of draw-buffer
+  durations omits initial uploads and gaps between submits. It is
+  useful as a workload measure for complete groups. It is not the
+  elapsed time from first host dispatch to final GPU completion.
+  For suspected queue starvation, correlate host enqueue, GPU
+  timestamp span, fence-ready and present separately. If calibration
+  exists, require its deviation to be small compared with the
+  effect under study. Never fill an uncalibrated GPU timestamp
+  directly into the host clock timeline.
+  [Khronos calibrated timestamps](https://docs.vulkan.org/features/latest/features/proposals/VK_EXT_calibrated_timestamps.html)
+- **Compare join coverage alongside results.** The
+  [delivery analyzer](../../android/tools/analyze_frame_delivery.py#L40)
+  only links unique fences and distinguishes reported-ready fallback
+  timestamps. The [pass analyzer](../../android/tools/analyze_gpu_passes.py#L53)
+  can include capped markers or untimed copies in broad cohorts.
+  Report these rates and compare the uncapped complete cohort
+  independently. A change in which frames are measurable can
+  change the apparent tail. Report missing/ambiguous records as
+  unknown rather than counting them as on-time. Keep trace-enabled
+  and trace-light runs distinct and inspect trace loss statistics.
+  [Perfetto trace statistics](https://perfetto.dev/docs/analysis/sql-tables)
+- **Treat race segments as paired repetitions.** Compare equivalent
+  intervals after the same guest marker and with the same camera,
+  input, thermal bracket and cache policy. Keep paired per-run
+  differences and worst stalls in addition to distributions of
+  individual frames. Adjacent frames share queue debt and heat, so
+  hundreds of frames in one run do not establish hundreds of
+  independent repetitions. Distinguish an effect on consecutive
+  display gaps from one on isolated slow GPU draws.
