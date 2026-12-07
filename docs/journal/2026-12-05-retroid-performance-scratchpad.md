@@ -673,3 +673,43 @@ would have to provision that padding and prove exclusive use through
 the matching completion, including timeout, error, close and reset.
 The GS local-memory update still has to occur with the exact mask
 and overlap semantics for later GS operations.
+
+### Readback experiment split by queue and GPU work
+
+There are two plausible changes with different timing targets.
+
+1. **Check what the full deferred-draw flush costs.** The GS FIFO path
+   has two back-queue drains around the overlap check. The texture-cache
+   path separately calls `FlushBeforeReadback`, which emits *every*
+   deferred draw. The generic `StretchRect` wrapper also flushes, so
+   changing just the first call would leave a second full-flush point
+   in the CT16 conversion path. The scheduler already supports
+   `FlushDeferredDrawsFor`, but it tests texture identity and explicitly
+   leaves GS block aliases to higher layers. First partition the
+   recorded batch into draws that write or alias the requested source,
+   draws required by those writes, and independent draws. Log counts
+   and service time without changing order. Only consider narrowing the
+   flush if a meaningful independent tail exists and its dependencies
+   cannot be observed by the reply or earlier guest-visible operations.
+   Include GS memory wraps, channel masks and pending clears in that
+   analysis. Do not infer independence from a different Vulkan handle.
+   [Readback and texture wrappers](../../third_party/armsx2/pcsx2/GS/Renderers/Common/GSDevice.h#L2168)
+   [Pass scheduler contract](../../third_party/armsx2/pcsx2/GS/Renderers/Common/GSPassScheduler.h#L25)
+2. **Remove the intermediate conversion image, if its pass costs
+   enough.** The current path runs a nearest-sampled stretch that packs
+   RGB5A1, then copies that intermediate to the mapped download buffer.
+   An isolated compute alternative could write two packed pixels per
+   32-bit storage word into a host-visible buffer. This avoids needing
+   16-bit storage support for the paired path. If tested on odd extents,
+   give rows an explicit padded stride and validate every returned pixel
+   against the existing route. Capture the source selected by the
+   current nearest sampling at actual rectangle offsets, above all at
+   exact 2× boundaries. The guest-visible packed bytes and GS
+   write-mask effects are the check. Measure whether compute avoids an
+   intermediate store/load in practice and whether it competes with
+   tiling. Keep the existing queue, packing semantics and fence-visible
+   host read. A compute-dispatch win would reduce download work while
+   leaving the earlier CPU queue delay to the first experiment.
+   [Current fragment conversion](../../third_party/armsx2/bin/resources/shaders/vulkan/convert.glsl#L185)
+   [Vulkan nearest sampling](https://docs.vulkan.org/spec/latest/chapters/textures.html)
+   [Vulkan compute-to-host synchronization](https://docs.vulkan.org/guide/latest/synchronization_examples.html#_cpu_read_back_of_data_written_by_a_compute_shader)
