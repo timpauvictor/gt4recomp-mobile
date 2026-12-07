@@ -1734,3 +1734,29 @@ driver caches and an equivalent warm-up. Module-cache hits and
 pipeline-object/cache hits represent different work. Keep exact
 output checks when a new driver selects a different feedback or
 memory route. [Vulkan driver identification](https://docs.vulkan.org/refpages/latest/refpages/source/VkPhysicalDeviceDriverProperties.html)
+
+### Upload ordering and same-submit hazards
+
+[Texture update routing](../../third_party/armsx2/pcsx2/GS/Renderers/Vulkan/GSTextureVK.cpp#L265)
+already records ordinary texture uploads in an initialization buffer
+when the texture has not been used in the current submit. A same-submit
+texture update or render-target update stays in the draw buffer and
+can end the pass. Where used, the initialization buffer is submitted
+before the draw buffer on the same graphics queue. Moving an update
+to that buffer can put it ahead of an older draw that needs the old
+pixels. The fence-use check is therefore an ordering condition.
+[Submit order](../../third_party/armsx2/pcsx2/GS/Renderers/Vulkan/GSDeviceVK.cpp#L2567)
+
+Count bytes, updates and pass closes by init versus in-order path.
+For repeated in-order updates to one mip, check how often they form
+a contiguous command run with no intervening consumers. A scoped
+batch could keep the mip in transfer layout across compatible
+regions and perform one final transition. Preserve writes that
+overlap and do not combine them into a command that lacks defined
+ordering. Include previously sampled targets, partial clears,
+mipmap generation and upload-buffer wrap in parity controls.
+If the main issue is GPU time omitted by the current draw-buffer
+timers, instrument init work first. Consider transfer queues only
+if useful overlap remains and the device exposes a suitable queue;
+measure semaphore and ownership overhead.
+[Khronos synchronization and texture streaming](https://docs.vulkan.org/tutorial/latest/Building_a_Simple_Engine/Advanced_Topics/Synchronization_and_Streaming.html)
