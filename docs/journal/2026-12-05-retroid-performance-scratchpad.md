@@ -25,7 +25,7 @@ Record the resolved driver path and valid trace coverage. Keep
 performance captures separate from image/FIFO hashing and periodic
 ADB sampling. The earlier sampling control changed gap frequency
 materially. Check the performance risk of tracing itself.
-[Sampling overhead comparison](2026-11-29.md#retroid-timing-before-android-frame-handoff) 
+[Sampling overhead comparison](2026-11-29.md#retroid-timing-before-android-frame-handoff)
 An early measurement can reorder the unmeasured candidates.
 [Timing coverage](#timing-attribution-and-comparison-coverage)
 [Parity coverage](#match-parity-coverage-to-the-optimization)
