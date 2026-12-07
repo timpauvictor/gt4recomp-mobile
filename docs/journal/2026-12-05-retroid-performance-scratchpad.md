@@ -1860,3 +1860,27 @@ destination feedback and framebuffer mask semantics in parity
 coverage. A register-count change is a prediction until live
 timing shows a benefit.
 [Arm Mali Offline Compiler report fields](https://developer.arm.com/Tools%20and%20Software/Mali%20Offline%20Compiler)
+
+### Exact FIFO reads from an untouched deferred clear
+
+[Target resize](../../third_party/armsx2/pcsx2/GS/Renderers/HW/GSTextureCache.cpp#L9656)
+already carries a known clear value to a replacement texture instead
+of copying pixels. By contrast, the general
+[Vulkan download](../../third_party/armsx2/pcsx2/GS/Renderers/Vulkan/GSTextureVK.cpp#L955)
+ends the render pass, materializes a pending clear and copies the
+rectangle. Count how often an exact read addresses a still-cleared
+source after queued writes and overlap checks are resolved. Distinguish
+that from a clear followed by a draw, or a combined source with mixed
+local-memory and GPU-owned channels.
+
+If this occurs in a costly route, start with one proven uniform
+color format and full-valid source rectangle. Try filling the GS
+local-memory region with the exact converted clear value while
+preserving the destination write mask and the later FIFO packing.
+The backend image can keep its deferred clear for subsequent draws.
+Exclude depth, alpha-rescale, clipping, partial-valid and alias cases
+until each is qualified. Test clear→read, clear→draw→read and pure
+local-memory controls, and keep the original DMA completion ordering.
+This is a narrow way to eliminate a readback, independently of
+changing the timing of real image downloads.
+[Vulkan clear-value rules](https://docs.vulkan.org/spec/latest/chapters/clears.html)
