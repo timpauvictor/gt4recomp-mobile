@@ -1252,3 +1252,48 @@ or indirect branches are hot.
   qualifying a shared dispatcher change.
   [License dispatch hook](../../scripts/license_guard_overlay.inc)
   [LLVM indirect-call promotion implementation](https://llvm.org/doxygen/IndirectCallPromotion_8cpp_source.html)
+
+### VU microcode upload invalidation
+
+The recovered VIF capsule already compares each uploaded MPG
+instruction against the destination and calls `code_changed` only
+if bytes changed. In this path an identical upload does not evict
+AOT slots. One changed instruction, however, increments the whole
+unit's generation and dirties the image-wide flag scan. The
+recovered memory capsule also calls `code_changed` for direct EE
+stores to VU code space, and state restoration invalidates both
+units. The [AOT overlay](../../scripts/vu1_aot_overlay.inc#L61)
+keys its positive and negative slots on that generation.
+
+- **Separate unchanged MPG copy work, real image changes and other
+  invalidation causes.** Count bytes compared, bytes changed,
+  generation bumps and subsequent AOT misses by writer. If
+  unchanged MPG compare consumes time, consider comparing the
+  contiguous prefix and wrap suffix once each. If changed uploads
+  dominate, compare whole-span copying against copying changed
+  8-byte words only. The latter can move less data for sparse
+  patches. Retain one generation update for a changed upload.
+  Include a zero-encoded 256 count, final-instruction wrap and
+  a changed immediate word in the controls.
+- **Avoid repeating program qualification only if change locality
+  is useful.** Identity binds reachable instruction bytes and two
+  image-wide flag-reader properties. If real changes repeatedly
+  touch code outside a hot entry's dependency set, measure the
+  opportunity with a dry run before adding per-region tracking.
+  A retained positive entry would need proven unchanged reachable
+  bytes, unchanged image flags, and invalidation on every writer,
+  reset and restore. A changed reachable branch can change the
+  reachable set itself. Keep every negative slot conservatively
+  invalidated. Separately, caching the image-wide status bit once
+  per current generation is a smaller first-use experiment and
+  needs no dependency metadata.
+  [Program identity format](../../tools/vu_recomp/src/program_identity.hpp)
+  [Registry identity fixtures](../../tools/vu_recomp/tests/vu1_aot_registry_test.cpp)
+- **Measure descriptor lookup before indexing it.** Positive steady
+  hits already skip all scans and hashes. If lookup remains visible
+  during genuine generation churn, compare a compact generated
+  key/entry order or direct entry range against the existing walk.
+  Keep full digest and flag checks on acceptance. A compact lookup
+  helps only if table search is material compared with reachability
+  and digest cost.
+  [LLVM compact hash table tradeoffs](https://llvm.org/doxygen/DenseMap_8h.html)
