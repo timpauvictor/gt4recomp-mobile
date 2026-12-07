@@ -1473,3 +1473,38 @@ cannot measure input-queue contention.
   trigger axes. Keep focus/disconnect behavior and check input
   age at consumption in addition to frame time.
   [Current fallback axis mappings](../../native/host_io.cpp#L212)
+
+### Vulkan target allocation and pool churn
+
+[FetchSurface](../../third_party/armsx2/pcsx2/GS/Renderers/Common/GSDevice.cpp#L814)
+scans pools for usage, format, exact dimensions and mip count. It can
+flush deferred draws if the match is waiting in deferred recycling,
+and can purge the pool and retry when allocation fails. The existing
+pool already has device-specific size and aging policies. Vulkan
+[texture creation](../../third_party/armsx2/pcsx2/GS/Renderers/Vulkan/GSTextureVK.cpp#L87)
+requests dedicated allocations for common large render/depth sizes and
+retries without that flag on failure. A slow request may therefore be
+pool traversal, an induced draw flush, image allocation or destruction.
+
+- **Track the reason for surface creation, not just peak memory.**
+  Count exact-key hits, same-frame reuse refusals, deferred recycling
+  flushes, allocations, dedicated fallbacks, purges and bytes in
+  flight by scene. Report per-transition wall time. Determine
+  whether allocations occur in pairs of alternating dimensions
+  or from one-off high-water behavior.
+- **Try reuse for a proven repeating dimension pair.**
+  [ResizeRenderTarget](../../third_party/armsx2/pcsx2/GS/Renderers/Common/GSDevice.cpp#L1559)
+  can copy preserved history and either recycle or delete the old
+  target. For a display-only target with stable alternating sizes
+  and a verified matching usage, compare recycling/retaining exact
+  dimensions to the old path. Preserve initialization, temporal
+  history and fence lifetimes. Do not round target sizes without
+  checking every consumer of physical dimensions and valid rects.
+- **A/B allocation policy only when creates dominate.** Compare
+  dedicated versus allocator suballocation for one repeating target
+  class, independently of pool age. Record memory budget/usage
+  estimates if exposed, peak resident device allocations, driver
+  allocation time, and GPU pass time. An allocator change can
+  trade CPU allocation overhead for fragmentation or change driver
+  layout behavior. Keep recovery and memory-pressure cases.
+  [Vulkan memory budgets and suballocation](https://docs.vulkan.org/spec/latest/chapters/memory.html)
