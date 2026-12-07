@@ -2,7 +2,32 @@
 
 Keep GT4-dev at 2× with hybrid shader fallback, exact simulation timing, and accurate readback for unsupported flare routes.
 
-## Order of attack
+## Retroid optimization priorities
+
+Ranked by likely player-visible impact on the current 2× configuration.
+Only the existing measurements establish costs. The ordering below
+uses those measurements where available and source-based judgment
+for the remaining candidates.
+
+| Rank | Optimization area | What would justify the first change |
+| --- | --- | --- |
+| 1 | **Motegi opening FIFO and renderer backlog** | The remaining 83 ms opening gap overlapped icon FIFO reads. The first 12 replies accumulated 56–59 ms before renderer service and 23–25 ms in download. First distinguish front/back queue drains, deferred draws and older GPU work. Try an earlier ordered copy or narrower provably independent flush before spending time on host copies. [FIFO cost split](#motegi-icon-dma-completion-and-cost-split) [Queue and conversion experiments](#readback-experiment-split-by-queue-and-gpu-work) |
+| 2 | **Steady 2× scene rendering** | Run a warm same-input 1×/2× diagnostic with a low-readback scene and a feedback-heavy replay. If GPU work scales with pixel count, rank feedback subdraws, fragment shaders and attachment copy/store traffic by actual time. If tiling or geometry dominates, examine vertex layout and expansion instead. Existing coalescing and palette options offer comparisons before new code. [Steady race comparisons](#configuration-first-comparisons-for-steady-racing) [Feedback subdraws](#feedback-draws-and-exact-subdraw-reduction) |
+| 3 | **Remaining first-use Vulkan hitches** | Preparing the 36 Motegi pipelines already reduced the worst opening gap in the loading trial. Keep that control. Elsewhere, trace non-hybrid synchronous misses, worker waits, duplicate builds and driver-cache snapshots. Adjust the existing work queue's first-use priority before adding another worker. [Prewarm trial](#motegi-opening-hitch-attribution-and-prewarm-trial) [Driver cache contention](#driver-cache-contention-and-duplicate-shader-work) |
+| 4 | **Other frequent exact visibility reads** | The already enabled light-only route improved warm Motegi pacing. Count how often remaining day, mixed and night routes wait on exact reads. Expand coverage only where cost is material and the consumer proof covers guest reads, packet output and long-session slot reuse. [Flare route boundaries](#where-the-existing-flare-route-can-expand) |
+| 5 | **CPU throughput on ARM64** | Reprofile EE, VU and GS together on the current build. The VU0 macro helper's scalar ARM64 source path, VIF contiguous writes and the older GS strip/clear hotspots are concrete first checks. Use measured CPU time and dependencies to choose among them, texture decoding, GS descriptor/upload work and packet transport. Treat smaller dispatch, memory, VU lookup and hash-memo changes as follow-ups to profiling. [Android CPU audit](#source-audit-of-android-cpu-paths) [VIF unpacking](#vif-unpacking-and-packet-tails) |
+| 6 | **Presentation and 480i menu work** | Compare readiness, latch and display before changing buffering. If merge/deinterlace work is significant, audit exact one-circuit presentation and preserve field history. If the image is ready on time, evaluate acquire/present latency and pacing instead. [Display composition](#display-only-passes-and-interlace-history) [Swapchain backpressure](#android-swapchain-backpressure) |
+| 7 | **Transition and long-session costs** | Distinguish loading I/O from code faults, Vulkan pipeline work, target churn and durable save writes. Use known request boundaries for bounded read-ahead only if storage is on the critical path. Treat GPU spin and scheduling hints as diagnostics for measured wakeups or sustained clock drops. [Disc I/O](#disc-io-ahead-of-guest-completion) [Target allocation](#vulkan-target-allocation-and-pool-churn) |
+| 8 | **Smaller or narrower CPU leads** | IOP decode and event housekeeping, guest/host audio, and live controller input are scoped experiments. Measure the right scenes, especially FMV/music-heavy menus and live fallback controller input. Keep the guest's timing, IRQs, audio and sampled inputs exact. [IOP attribution](#iop-instruction-and-event-attribution) [Audio](#audio-cpu-costs-without-changing-guest-audio-timing) [Controller](#live-controller-work-absent-from-replay) |
+
+Use a same-input run with the current profile, paired by guest marker.
+Record the resolved driver path and valid trace coverage. Keep
+performance captures separate from image/FIFO hashing. An early
+measurement can reorder the unmeasured candidates.
+[Timing coverage](#timing-attribution-and-comparison-coverage)
+[Parity coverage](#match-parity-coverage-to-the-optimization)
+
+## Initial investigation order
 
 1. **Measure the flare cutoff.** Astra and Opus both put this first. Capture a full warm Motegi West B-Spec race with the Mustang and the installed build. Find the last tagged generation, compare presentation gaps over 20 ms and Vulkan readback time on both sides, and record shader misses and Android thermal status. If the 4,096-read transition is visible, test safe atlas slot reuse after the last draw has consumed the slot. A matched control should move or remove the cutoff. Recheck composed frames, unrelated FIFO replies, and race-state identity.
 2. **Explain the five opening shader misses.** Opus ranked this next. Separate shaderc, driver pipeline creation, fallback promotion, and the stall observed by presentation. Prewarm the expensive track-specific pipeline variants during loading when the evidence supports it. Record both load time and the worst opening gap. The measured 100–117 ms hitches are the biggest remaining individual stalls.
