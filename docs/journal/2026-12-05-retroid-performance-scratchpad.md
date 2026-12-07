@@ -1634,3 +1634,27 @@ allocation and write counts, forced restarts, and CPU/GPU frame
 times. On a driver already using push descriptors, profile dirty
 push frequency independently before changing it.
 [Khronos descriptor and buffer management](https://docs.vulkan.org/samples/latest/samples/performance/descriptor_management/README.html)
+
+### GPU spin as a readback diagnostic
+
+[The Vulkan readback submit](../../third_party/armsx2/pcsx2/GS/Renderers/Vulkan/GSDeviceVK.cpp#L9465)
+can activate the existing opt-in GPU spin heuristic for subsequent
+submissions. This happens only on the submit-for-readback path.
+[The download](../../third_party/armsx2/pcsx2/GS/Renderers/Vulkan/GSTextureVK.cpp#L1044)
+also has paths that find the fence complete or wait on an already
+submitted fence. Measure the share of each before treating spin as
+an intervention for all readbacks. The heuristic uses recent GPU
+work patterns, so it cannot explain the first cold stall merely
+because it helps a later read in the burst.
+
+Use a one-switch comparison only when GPU wake/ramp or CPU wake
+delay is visible. Capture the actual readback route, GPU clocks
+where exposed, useful GPU work, spin work, scheduler time and
+present gaps. A short improvement can hide heat or power costs
+on later laps. Preserve clock/fence ordering and compare a long
+thermal bracket with the current setting. Check the CPU spin
+option's actual call sites separately. It applies to some
+execute-and-restart waits and is distinct from the host frame-clock
+spin and the GPU keep-busy workload.
+[Readback spin heuristic](../../third_party/armsx2/common/ReadbackSpinManager.cpp)
+[Android ADPF thermal monitoring](https://developer.android.com/games/optimize/adpf)
