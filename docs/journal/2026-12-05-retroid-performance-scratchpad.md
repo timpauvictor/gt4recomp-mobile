@@ -1576,3 +1576,40 @@ uses explicit early tests only for a configured ROV case.
   same color, alpha and depth writes for AFAIL variants and later
   FIFO and display output. Compare the cost of building the tighter
   summary against saved shading and second passes.
+
+### Receiver GIF copies and flare metadata posts
+
+The [Android receiver](../../android/armsx2gs/gt4gs_replayer.cpp#L234)
+scans each packet, copies it from the current stream record into the
+GIF path buffer, then posts an offset/size command to MTGS.
+`COPY_GS_PACKET_TO_MTGS` is zero in the vendored source, so this path
+does not also copy the payload into the MTGS ring. The GS consumes
+the path buffer later and retires its read amount. The receiver
+releases its original record as soon as the record handler returns,
+so eliminating the path-buffer copy requires a different ownership
+contract. [MTGS completed packet publication](../../third_party/armsx2/pcsx2/MTGS.cpp#L1128)
+
+- **Check whether receiver-side scanning is diagnostic-only.**
+  In the current receiver source the scanner's progress feeds
+  `s_gif_interleaved`, but the counter has no output or consumer
+  in that translation unit. The scanner also resets alongside
+  the path. Verify the optimized binary still executes the walk
+  and that diagnostic builds do not rely on it, then consider
+  removing or gating just this diagnostic scan. The actual GS
+  parser and earlier EE acceptance/SIGNAL handling are separate
+  and need to remain in order. Use a split/interleaved GIF
+  parity fixture and compare CPU at the receiver.
+- **Count metadata allocation per tagged packet.** The
+  [tagged branch](../../android/armsx2gs/gt4gs_replayer.cpp#L273)
+  can post two MTGS callbacks around one GIF packet. The
+  [callback implementation](../../third_party/armsx2/pcsx2/MTGS.cpp#L991)
+  allocates an async call and signals work. Measure allocations,
+  notifications and queue delay before trying one typed packet
+  command carrying the generation and pixel. Set and reset
+  trace state during the same ordered GS consume operation.
+  Check ordinary packets, zero-length handling, reset, wrap,
+  fragmented records and unsupported routes. An alternative
+  that moves payload ownership instead would also have to keep
+  each source alive until GS retirement and bound in-flight
+  bytes. Try metadata first if allocations are the issue.
+  [Linux SPSC publication and retirement](https://docs.kernel.org/6.2/core-api/circular-buffers.html)
