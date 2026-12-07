@@ -439,3 +439,66 @@ independently. Use exact FIFO replies, composed frames and sampled
 race state as gates for candidates intended to preserve output.
 A diagnostic change in scale helps identify a bottleneck. It does
 not establish that the lower scale belongs in the play profile.
+
+## Geometry, textures and memory follow-up
+
+These are separate from prewarming and FIFO scheduling. For each lead,
+first count how often it occurs in the current renderer. Where possible,
+use the existing same-input GS replay for byte and frame comparisons,
+then repeat on-device to check timing. A single Android GPU Inspector
+frame can identify the draws, vertex layouts and textures behind a
+costly pass if capture works on the installed driver. Keep capture-run
+timings separate from the uninstrumented live comparison.
+[Android GPU Inspector frame profiler](https://developer.android.com/agi/frame-trace/frame-profiler)
+
+- **Reduce geometry traffic.** Count uploaded vertex and index bytes
+  after strip expansion, and compare them with tiler time. If the
+  position-only binning pass fetches interleaved attributes, test
+  splitting position from the other attributes. Include the extra CPU
+  packing cost. If duplicated vertices or wide indices are substantial,
+  test indexed reuse or 16-bit indices with a per-batch base vertex.
+  Preserve primitive order, strip parity, degenerate handling and
+  provoking vertices for flat shading.
+  [Android vertex format analysis](https://developer.android.com/agi/frame-trace/vertex-formats)
+  [Khronos indexed draw batching sample](https://docs.vulkan.org/samples/latest/samples/performance/multi_draw_indirect/README.html)
+- **Narrow exact shader interfaces.** Inspect vertex outputs and fragment
+  inputs for unused components and for fields whose bit width can be
+  proven sufficient through interpolation. Try one interface change
+  where the device exposes the required feature. Texel coordinates,
+  perspective division, depth and alpha thresholds need boundary
+  cases. An integer value fitting in 16 bits at the vertex alone
+  does not prove that interpolating at lower precision is safe.
+  [Khronos 16-bit shader interface sample](https://docs.vulkan.org/samples/latest/samples/performance/16bit_storage_input_output/README.html)
+- **Keep compatible draws together.** Count adjacent draws with matching
+  pipeline, attachments, blend/depth state and resource bindings.
+  Measure CPU command recording for those runs before trying packed
+  multi-draw on a supported device. Leave feedback, framebuffer
+  masks, barriers and guest-visible operations at their ordered
+  boundaries. Preserve per-draw values and check GPU time as well
+  as CPU time, since indirect argument fetches and extra packing
+  also cost work.
+  [Khronos multi-draw indirect sample](https://docs.vulkan.org/samples/latest/samples/performance/multi_draw_indirect/README.html)
+- **Compare palette lookup with expanded textures.** Attribute decode,
+  upload and sampling cost to a specific hot indexed format. Compare
+  retaining a compact index image plus an exact palette lookup with
+  expanding and reusing a cached RGBA image. For filtered draws the
+  palette lookup must produce colors before blending the taps.
+  Cover CLUT reloads, alpha expansion, mip and wrap behavior, and
+  aliased GS memory writes. The tradeoff is fewer bytes versus
+  additional texture requests and address calculations.
+  [Arm texture pipeline and bandwidth analysis](https://developer.arm.com/community/arm-community-blogs/b/mobile-graphics-and-gaming-blog/posts/accelerating-mali-gpu-analysis-using-arm-mobile-studio)
+- **Find cache churn before changing eviction.** Count texture cache
+  rebuilds by cause, bytes reuploaded, resource lifetimes and allocation
+  peaks across race, replay and menu transitions. Replay a cycle that
+  reuses the same textures. If the renderer repeatedly evicts and
+  rebuilds unchanged entries, try retaining the proven reusable
+  entries within a bounded memory budget. If writes invalidate large
+  entries for tiny updates, first prove which GS blocks and palette
+  state each entry depends on before testing narrower invalidation.
+  Track peak memory and reclaim across repeated races as well as
+  elapsed time.
+  [Android GPU Inspector resource inspection](https://developer.android.com/agi/frame-trace/frame-profiler)
+
+Among these, first check the existing captures for vertex/index bytes
+and texture decode/reupload bytes. Those two counts decide whether
+geometry representation or texture reuse merits an isolated prototype.
