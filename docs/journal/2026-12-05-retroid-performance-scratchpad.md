@@ -1376,3 +1376,37 @@ atlas fallback that still returns the exact FIFO reply.
   visual algorithm, but it should not replace exact bytes for a
   consumer whose visibility calculation is still unknown.
   [Vulkan query result and sample-count rules](https://docs.vulkan.org/spec/latest/chapters/queries.html)
+
+### EE RAM access locality and mirror classification
+
+The recovered donor memory header already inlines direct low RAM
+and scratchpad for load/store helpers. It uses fixed-width copies
+to preserve alignment and aliasing behavior. Other addresses call
+the runtime resolver, which gives scratchpad priority, maps
+physical RAM mirrors, and separates VU, I/O, ROM and unmapped
+regions. VU accesses in that slow path synchronize MTVU, and
+code-space writes can change AOT generations. The Android build
+uses the pinned capsule and generated headers, so any proposed
+narrow path needs comparison against both read and write semantics.
+[Android runtime composition](../../android/native/CMakeLists.txt#L297)
+
+- **Count slow RAM separately from hardware.** Sample by operation
+  width, mirror class and guest call site. Ordinary low RAM is
+  already fast. Only if resolved RAM mirrors account for meaningful
+  CPU should a second inline branch translate a precisely checked
+  mirror class. It must follow scratchpad classification, prove
+  the entire access is within valid host RAM, and defer other
+  addresses to the unchanged resolver. Test width boundaries,
+  high aliases, I/O, scratchpad, ROM defaults and VU
+  synchronization/invalidation.
+- **Check the generated memory instructions before rewriting.**
+  Constant-size copies may already be scalar or vector loads and
+  stores in the host assembly. Keep their legal byte semantics and
+  avoid introducing assumptions about alignment or effective type.
+  If an identified hot emitted loop performs many checks of the
+  same guest RAM range, a single range proof can be worth testing
+  ahead of an exact fast loop. Do not fuse memory operations over
+  an intervening guest-visible write, preemption or hardware access.
+  A guarded fallback and differential tests for unaligned
+  load/store pairs and accesses at memory edges are required.
+  [LLVM load, store and memcpy semantics](https://llvm.org/docs/LangRef.html)
