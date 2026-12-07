@@ -636,3 +636,40 @@ Additional small source-local experiments:
   measured path. Compare trace-on and quiet controls and prefer sparse
   events or interval counters where feasible.
   [Perfetto ATrace](https://perfetto.dev/docs/data-sources/atrace)
+
+### Exact icon FIFO route in the current code
+
+[DoReadFifo](../../android/armsx2gs/gt4gs_replayer.cpp#L470) waits
+through the ordered MTGS pointer command. On the GS thread,
+[InitReadFIFO](../../third_party/armsx2/pcsx2/GS/GSState.cpp#L4802)
+drains the back queue, checks overlap, drains again, invalidates
+local memory, then reads the image into the transfer buffer. The
+renderer already emits timing spans for these phases. Use those
+boundaries to determine whether queued draws, overlap-triggered
+flushes, target download or GS local-memory repacking explain the
+remaining delay. The earlier timing join uses request size and time
+overlap and rejects ambiguous matches. Passing one request ID through
+all the stages would improve attribution of repeated-size bursts.
+[Existing attribution script](../../android/tools/analyze_bspec_fifo_provenance.py)
+
+For CT16 color, [the texture cache](../../third_party/armsx2/pcsx2/GS/Renderers/HW/GSTextureCache.cpp#L8514)
+already has GPU format packing at 2× and a direct RGBA8 transfer
+followed by CPU packing at 1×. The experiment at 2× is therefore a
+comparison of the existing conversion pass with an exact alternate
+sampling/copy route. First identify how many texels and bytes each
+route would move. A raw 2× source rectangle can cost more bandwidth
+than the compact result. A compute pack could save the intermediate
+image but still needs the original pixel-selection convention and
+full GS swizzle/write-mask validation. Keep this behind the larger
+queue-delay question.
+
+After the GS reply, [PublishFifoReply](../../android/armsx2gs/gt4gs_replayer.cpp#L418)
+copies from scratch to the queue response and
+[QueueSource](../../android/armsx2gs/gt4gs_queue.cpp#L209) copies
+into the caller's destination. Only measure eliminating the first
+copy if those host copies show up. The current scratch allows an
+extra qword beyond the requested bytes. A response-backed experiment
+would have to provision that padding and prove exclusive use through
+the matching completion, including timeout, error, close and reset.
+The GS local-memory update still has to occur with the exact mask
+and overlap semantics for later GS operations.
