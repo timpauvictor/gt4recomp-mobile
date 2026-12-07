@@ -1338,3 +1338,41 @@ marks dedicated uploads excluded.
   hundreds of frames in one run do not establish hundreds of
   independent repetitions. Distinguish an effect on consecutive
   display gaps from one on isolated slow GPU draws.
+
+### Where the existing flare route can expand
+
+The [EE qualifier](../../android/native/flare_producer_trace.inc#L67)
+checks a particular caller, exact object and destination, and
+light-only fields before setting the trial bit. The
+[MTVU packet path](../../native/mtvu_runtime.cpp#L1083) can already
+carry typed tags for 187, 121 and 85 qwords on one continuation,
+plus the empty one-qword variant on another continuation. This
+means identifying a familiar packet at the GS cannot establish
+that the guest has no other use for its visibility bytes. The
+renderer also requires a qualified transfer and has a CPU-local
+atlas fallback that still returns the exact FIFO reply.
+[Renderer qualification and fallback](../../third_party/armsx2/pcsx2/GS/Renderers/HW/GSTextureCache.cpp#L333)
+
+- **Find which fallback is worth qualifying.** For a day, mixed
+  lighting and night replay, tally exact visibility reads by
+  rejection stage. Distinguish EE route rejection, renderer source
+  rejection, local atlas fill, absent typed consumer and unknown
+  provenance. Pair each count with queue and download cost and
+  long-gap overlap. Packet length is useful for diagnosis but is
+  insufficient as an eligibility rule.
+- **Require a complete producer-to-consumer proof for the next route.**
+  Start with one known consumer family and check whether access
+  remains confined to the observed DMA/VU chain, including copied or
+  aliased guest addresses and naturally zero outputs. Compare the
+  accurate FIFO, exact composed output, mixed ordinary reads and
+  simulation-state identity on the same inputs. Include atlas slot
+  reuse, reordered jobs, camera changes and negative controls.
+  Qualify the new route independently, keeping other fallbacks intact.
+- **Keep occlusion queries out of the exact reuse experiment.**
+  Vulkan queries report passing samples; the non-precise form may
+  provide only a nonzero count. Even precise counts do not reproduce
+  the guest's per-location color values and weighting by themselves.
+  A same-frame GPU query result could support a separately qualified
+  visual algorithm, but it should not replace exact bytes for a
+  consumer whose visibility calculation is still unknown.
+  [Vulkan query result and sample-count rules](https://docs.vulkan.org/spec/latest/chapters/queries.html)
