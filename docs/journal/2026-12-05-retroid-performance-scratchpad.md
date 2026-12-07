@@ -925,3 +925,49 @@ indexed windows. A new cache or unswizzler needs to beat these paths.
   the current upload path.
   [Vulkan image copy addressing](https://docs.vulkan.org/guide/latest/image_copies.html)
   [Khronos host image copy sample](https://docs.vulkan.org/samples/latest/samples/extensions/host_image_copy/README.html)
+
+### EE instruction locality and Android cold startup
+
+[Android CMake](../../android/native/CMakeLists.txt#L136) sorts and
+hashes generated EE files, archives them into `ps2game`, then
+links the runtime and the archive into `libgt4.so`. The source file
+order does not prove the final text layout, particularly with
+separate ELF sections. [The entry validator](../../scripts/ee_entries.py#L90)
+checks guest addresses against their registered unit and entry IDs.
+This suggests an experiment in host text placement that preserves
+the existing guest entries and code semantics.
+
+- **Separate disk/loader work from first execution.** During cold
+  startup and first track load, attribute native library mapping/
+  relocation, first execution of EE/VU text, disc reads, and GS
+  pipeline creation separately. The optional Android GS library is
+  opened with `RTLD_NOW | RTLD_LOCAL` in
+  [the renderer sink](../../native/gs_stream/armsx2_gs_sink.cpp#L91).
+  Profile it separately from `libgt4.so`. The APK already uses
+  modern JNI library packaging. Keep the same packaging, symbol
+  stripping policy and ELF alignment in a layout A/B.
+  [Android 16 KB page support](https://developer.android.com/guide/practices/page-sizes)
+  [Android Simpleperf](https://developer.android.com/ndk/guides/simpleperf)
+- **Try host unit/function ordering before changing EE emission.**
+  If instruction fetch or cold code faults are material, correlate
+  samples with the actual unstripped build and map. The current
+  default link order versus an LLD symbol order derived from observed
+  first-use clusters could isolate text locality. Keep a held-out
+  track and menu/replay sequence. An order file only moves at the
+  symbol granularity that the linker sees. If many guest entry
+  labels live inside one emitted function, intra-unit layout requires
+  a separate emitter or post-link experiment. Preserve table
+  resolution, line/symbol provenance, exact game-state checks and
+  race timing. Compare page faults and instruction-cache/TLB counters
+  where supported, and measure resident text and binary size.
+  [Clang temporal profiling and symbol ordering](https://clang.llvm.org/docs/UsersManual.html#cmdoption-ftemporal-profile)
+- **Treat post-link block reordering as a later tool-fit question.**
+  BOLT supports AArch64 ELF but reconstructs control flow and relies
+  on its handling of indirect branches and jump tables. Its preferred
+  input includes unstripped symbols and relocation information.
+  For generated C++ with entry switches, first assess branch table
+  reconstruction, debugger/build-ID handling, Android loader and
+  APK alignment, before trusting transformed output. Layout gains
+  from other applications do not estimate Retroid gains. The project
+  restricts PGO builds to publication candidates.
+  [LLVM BOLT requirements](https://github.com/llvm/llvm-project/blob/main/bolt/README.md#input-binary-requirements)
