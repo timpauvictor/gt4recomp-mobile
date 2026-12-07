@@ -1176,3 +1176,43 @@ bundles execution and event work into `iop_run`.
   at the current cycle, immediate yield points and save/load
   order. Do not combine recurring jobs across a point an IOP
   thread or guest interrupt could observe.
+
+### VIF unpacking and packet tails
+
+The recovered VIF capsule used by [Android CMake](../../android/native/CMakeLists.txt)
+has a format-specialized unpack table for unmasked mode-0 packets
+without fill cycles. Each vector still widens or copies its components,
+masks the destination address and updates the write cycle. Masked,
+fill, packed color and row-accumulating formats retain the general
+path. The EE shadow skips most unpack data work except where it must
+advance observable row state. The worker enters the same transfer
+API through [the MTVU bridge](../../native/mtvu_bridge.cpp#L24).
+
+- **Measure a format histogram by worker and EE shadow.** Record
+  component count, input width, signedness, output vectors,
+  STCYCL class, mask/mode and whether destination wrap or a split
+  packet occurs. Command counts alone give equal weight to a
+  one-vector write and a 256-vector write. Keep parsing, guest
+  dispatch and worker unpack time distinct.
+- **Try a contiguous fast path for the largest exact cohort.**
+  Unmasked V4-32 with no cycle skip can copy a contiguous span before
+  destination wrap and a second span after wrap if needed. For a
+  common V4-16/8 cohort, compare scalar and compiler-vectorized
+  widening, then explicit NEON only if it is still a measured
+  bottleneck. Preserve raw lane bytes, signed extension, TOPS,
+  exact input consumption and guest wrap. Keep general-path
+  behavior for STMOD accumulation, masked writes and fill cycles.
+  Cover zero-encoded 256 counts, short and odd tails, starting
+  offsets at the last VU qword and split DMA transfers.
+  [LLVM vectorizer diagnostics](https://llvm.org/docs/Vectorizers.html)
+  [Arm Advanced SIMD intrinsics](https://arm-software.github.io/acle/neon_intrinsics/advsimd.html)
+- **Avoid compacting a pending suffix only if compaction is hot.**
+  The transfer path already parses complete, unstalled input
+  directly. When more bytes are pending, it appends and erases
+  consumed words from the front. Count copied leftovers and stall
+  resumes before adding a cursor. An implementation must expose
+  only logical unread bytes to verification and state writing,
+  preserve data through resume/reset, and bound retained capacity.
+  Keep `GT4_MTVU_VERIFY` comparisons for VIF state and ordered
+  PATH1 data, and compare downstream FIFO/frame results.
+  [Runtime capsule derivation](../../scripts/prepare_perf_runtime.py)
