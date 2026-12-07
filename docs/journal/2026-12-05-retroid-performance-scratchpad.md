@@ -1613,3 +1613,24 @@ contract. [MTGS completed packet publication](../../third_party/armsx2/pcsx2/MTG
   each source alive until GS retirement and bound in-flight
   bytes. Try metadata first if allocations are the issue.
   [Linux SPSC publication and retirement](https://docs.kernel.org/6.2/core-api/circular-buffers.html)
+
+### Descriptor fallback pressure
+
+[ApplyTFXState](../../third_party/armsx2/pcsx2/GS/Renderers/Vulkan/GSDeviceVK.cpp#L9969)
+uses dirty-only updates for push descriptors. On the fallback route,
+it allocates and initializes a fresh texture set when bindings change.
+[The frame pool](../../third_party/armsx2/pcsx2/GS/Renderers/Vulkan/GSDeviceVK.cpp#L1693)
+already grows in chunks and resets retired pools, so distinguish
+first-heavy-frame pool growth from recurring per-set allocation.
+
+If the current driver resolves to the fallback and recurring set
+allocation shows in GS samples, count repeated complete binding tuples
+within each frame resource lifetime. Try reusing immutable sets for
+those tuples inside that same lifetime. Key on layout, descriptor
+type, image view identity, declared layout and sampler. Preserve view
+lifetimes through fence retirement and clear the lookup with pool
+reset. Keep feedback/ROV and utility layouts distinct. Compare
+allocation and write counts, forced restarts, and CPU/GPU frame
+times. On a driver already using push descriptors, profile dirty
+push frequency independently before changing it.
+[Khronos descriptor and buffer management](https://docs.vulkan.org/samples/latest/samples/performance/descriptor_management/README.html)
