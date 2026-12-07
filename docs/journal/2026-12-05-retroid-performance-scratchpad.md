@@ -838,3 +838,44 @@ readback constraints. It is not the same as CPU geometry expansion.
   including scaled or alpha-tested edge cases. Do not generalize
   this to GPU-owned sources, or to Motegi car icons without observing
   their producer draw classes.
+
+### Feedback draws and exact subdraw reduction
+
+[SendHWDraw](../../third_party/armsx2/pcsx2/GS/Renderers/Vulkan/GSDeviceVK.cpp#L11067)
+handles full barriers by walking a drawlist and issuing the applicable
+color and depth barriers before each subdraw. It already scopes these
+by framebuffer region, and the driver can resolve other draws to an
+ordered attachment path. Vulkan rasterization-order attachment access
+orders same-attachment accesses across fragments. It is not a general
+replacement for a shader that samples another pixel or an arbitrary
+GS alias. Check the actual selected route for each expensive draw
+and retain the driver feature gates.
+[Khronos rasterization-order attachment access](https://docs.vulkan.org/refpages/latest/refpages/source/VK_EXT_rasterization_order_attachment_access.html)
+
+1. **Rank split states by actual cost.** The existing
+   [pass traffic analyzer](../../android/tools/analyze_pass_traffic.py#L202)
+   reports extra subdraws by primitive, overlap classification, shader
+   and fixed blend. Join the largest groups to pass duration and CPU
+   command recording. Estimated subdraw counts alone cannot establish
+   a win. Measure feedback-heavy night/replay alongside a plain race.
+2. **Use the existing disjoint-triangle experiment as the starting
+   point.** [The triangle drawlist builder](../../third_party/armsx2/pcsx2/GS/GSState.cpp#L6882)
+   already compares constituent coverage when the aggregate bound
+   overlaps and applies a separation margin for its candidate merge.
+   It counts constituent scan caps. Inspect aggregate-hit,
+   disjoint and capped shares before redesigning anything. If most
+   rejected opportunities sit behind the cap, compare CPU work for
+   a conservative coarse occupancy filter before considering a larger
+   scan cap. Mark every touched bin, including thickness/coverage
+   margins, and only use an empty intersection as a fast proof of
+   separation. Treat collisions and unsupported cases as ambiguous.
+   A comparison must measure drawlist CPU time and total GPU time.
+3. **Check color plus depth barrier calls separately.** Most draws
+   may need only one aspect. If both are common and recording cost
+   matters, isolate an A/B for submitting both dependencies together.
+   A merged legacy stage mask can impose additional cross-stage waits,
+   so fewer API calls alone are insufficient. A synchronization2
+   comparison can express separate scopes per image where enabled.
+   Validate render-pass self-dependencies, framebuffer-local scope
+   and exact output before wider use.
+   [Khronos synchronization examples](https://docs.vulkan.org/guide/latest/synchronization_examples.html)
