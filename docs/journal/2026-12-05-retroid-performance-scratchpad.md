@@ -757,3 +757,43 @@ Use the stage attribution first. A display-only improvement needs
 an observable reduction in those stages and identical composed
 output for the qualified route. It should be assessed independently
 from scene GPU cost and the Motegi FIFO opening.
+
+### Configuration-first comparisons for steady racing
+
+The [Android GS host](../../android/armsx2gs/gt4gs_host.cpp#L164) imports
+`EmuCore/GS` keys from the base INI and then from its overrides.
+[Pcsx2Config.cpp](../../third_party/armsx2/pcsx2/Pcsx2Config.cpp#L1171)
+loads render-pass coalescing, texture preloading and the back-thread
+request. These are candidates for controlled comparisons using the
+same renderer binary. Verify the final resolved value in each arm,
+since defaults, profile overrides and game settings can differ.
+
+- **Coalescing on/off under the same 2× scene.** Compare attachment
+  store/reload count, GPU time and additional CPU geometry copies.
+  [The scheduler](../../third_party/armsx2/pcsx2/GS/Renderers/Common/GSPassScheduler.h#L34)
+  copies geometry into bounded vectors for eligible independent
+  draws. The payoff depends on otherwise separate runs targeting the
+  same attachments. In the Motegi opening, separately check whether
+  the FIFO-triggered full flush accumulates more queued work or
+  reduces the total pass count. Confirm identical composed frames
+  and FIFO bytes in both scenes. [Khronos tiler guidance](https://docs.vulkan.org/guide/latest/tile_based_rendering_best_practices.html)
+- **GS back thread on/off with exact downloads.** The
+  [policy](../../third_party/armsx2/pcsx2/GS/Renderers/Common/GSBackThreadPolicy.h)
+  already allows the split on Vulkan with synchronized downloads.
+  Look at total front and back CPU time, queue residence, and
+  runnable delay for GS, VU and EE. Respect the resolved placement,
+  including competition on shared performance cores. An apparent
+  reduction on the front thread can be work moved to the back.
+  [Existing GS back-thread metrics](../../third_party/armsx2/pcsx2/PerformanceMetrics.h#L113)
+  [Perfetto scheduler events](https://perfetto.dev/docs/data-sources/cpu-scheduling)
+- **Palette route with preloading held fixed.** Start with texture
+  replacements, dumping and generated upscaling inactive in both
+  arms. They can switch from GS block hashing to texel hashing and
+  can disqualify indexed reuse. The game-hack mask can also reset
+  palette conversion after parsing the setting. Verify that the
+  actual sampled textures switch representation before interpreting
+  a null result. Count hash/cache hits, vertex/fragment GPU time,
+  and the bytes decoded or uploaded. Treat a preloading setting
+  change as a separate comparison.
+  [Texture cache routing](../../third_party/armsx2/pcsx2/GS/Renderers/HW/GSTextureCache.cpp#L7990)
+  [Game-hack masking](../../third_party/armsx2/pcsx2/Pcsx2Config.cpp#L1318)
