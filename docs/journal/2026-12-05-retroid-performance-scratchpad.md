@@ -1410,3 +1410,35 @@ narrow path needs comparison against both read and write semantics.
   A guarded fallback and differential tests for unaligned
   load/store pairs and accesses at memory edges are required.
   [LLVM load, store and memcpy semantics](https://llvm.org/docs/LangRef.html)
+
+### Save-related frame stalls and durable commit
+
+The [SIO2 overlay](../../scripts/prepare_memcard_flush.py#L26) writes the
+dirty card synchronously after 50 quiet guest VBlanks. Its callback
+runs on success and a failure leaves the card dirty for retry.
+[The card writer](../../native/memcard_store.cpp#L40) writes a complete
+temporary image, synchronizes the file, renames it and synchronizes
+the parent directory on Android. [Pause and exit](../../native/window_sdl.cpp#L196)
+also flush a pending save. That is a plausible cause of isolated
+save/menu stalls, with no source-only evidence of its frequency
+during steady racing.
+
+1. Attribute CPU snapshot time, file write, file sync, rename,
+   directory sync and callback separately to the frame. Measure
+   only on a disposable card and preserve the old/new image
+   controls in [the fixture](../../native/memcard_store_fixture.cpp).
+   Keep this separate from first-use shader and disc-read timing.
+2. If normal foreground sync is material, consider a single writer
+   for an immutable generation of the card. It can write and sync
+   in the background while the guest keeps using live RAM. Publish
+   results back on the owner thread, clear dirty only if that
+   generation is still current, and retain retry on failure. Keep
+   one writer per card and shutdown/parking completion for the
+   last dirty generation. Test a newer save arriving during an
+   older commit, failure after rename, pause/exit and interruption
+   before commit. Compare worst stall, snapshot copy cost and time
+   to durable save. Foreground process death before the worker
+   commits would widen the durability window, so qualify that
+   interval explicitly before treating the change as equivalent.
+   [Android atomic file semantics](https://developer.android.com/reference/androidx/core/util/AtomicFile)
+   [Linux file and directory fsync semantics](https://man7.org/linux/man-pages/man2/fsync.2.html)
