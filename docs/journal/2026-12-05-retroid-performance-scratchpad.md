@@ -414,3 +414,28 @@ hashes, DMA completion order, composed frames and race state.
 Repeat with a low-readback control and add camera changes before
 generalizing. If the trace rules out useful copy overlap, prioritize
 reducing the ordered renderer work ahead of service.
+
+## Broader optimization research (2026-12-07)
+
+These experiments target steady frame cost as well as outliers. The
+priority is to identify which hardware or thread runs out of time in
+a warm race on the current build. Keep the measured Motegi opening
+as a separate workload.
+
+| Lead | First experiment and decision |
+| --- | --- |
+| Classify GPU limits | Profile the same warm scene at 1× and 2× with equal guest input, camera and cache state. Measure GPU pass time, CPU running and waiting time, and present intervals. If supported, sample Mali fragment, tiler, external-memory traffic and early/late depth counters. A scale-dependent result narrows the search. Use the counters and timings to distinguish pixel execution from bandwidth or synchronization. [Arm Performance Studio](https://developer.arm.com/community/arm-community-blogs/b/mobile-graphics-and-gaming-blog/posts/finding-and-fixing-hidden-performance-problems-in-mobile-games-with-arm-performance-studio) |
+| Reduce fragment work | Rank expensive draws by measured GPU cost. Run their actual shader variants through Mali Offline Compiler targeting G77. Look for register spilling, texture cost and paths that disable early depth rejection. Trial one exact shader simplification or specialization for a common state. Check GS alpha fail and depth writes, blending, feedback and FIFO before enabling it. Consider one native-resolution intermediate only if its sampling and downstream effects qualify independently. Retain the earlier broad draw-omission failures as a control. [Arm Mali Offline Compiler](https://developer.arm.com/Tools%20and%20Software/Mali%20Offline%20Compiler) |
+| Cut framebuffer bandwidth | Audit redundant transitions through undefined layouts, repeated attachment stores and reloads, and full-target copies. For an eligible frequently reused color target, compare preserving the known layout to the current path and measure tile write elimination and external write traffic. For feedback copies, test a tighter copy region only after accounting for filtering, aliasing and later views of the same GS memory. [Khronos layout transitions sample](https://docs.vulkan.org/samples/latest/samples/performance/layout_transitions/README.html) |
+| Reduce GS CPU and driver work | Resample the GS thread on the installed configuration. The older warm profile had 212 samples in the packed triangle-strip kernel, 196 in local-memory clears, 173 in Draw and 110 in the 32-bit block writer out of 2,458 GS samples. Check which still matters. For a hot strip or block-write kernel, use LLVM vectorization remarks and compare compiler-generated code with a narrow exact NEON path including short strips, degenerate vertices, unaligned tails and format masks. For hot Draw setup, count redundant descriptor writes and transient buffer allocations before trying descriptor reuse or a fenced per-frame upload arena. [Android Simpleperf](https://developer.android.com/ndk/guides/simpleperf) [LLVM vectorization diagnostics](https://llvm.org/docs/Vectorizers.html#diagnostics) [Arm NEON on Android](https://developer.arm.com/Additional%20Resources/Video%20Tutorials/Getting%20Started%20with%20Neon%20Intrinsics%20on%20Android) [Khronos descriptor management sample](https://docs.vulkan.org/samples/latest/samples/performance/descriptor_management/README.html) |
+| Reduce EE/VU CPU cost | Sample EE, VU and GS together. Compare on-CPU work and wait durations, and collect branch, cache and TLB counters only if the device exposes them. If EE dispatch is prominent, try direct host branches for proven hot successors with identical guest event and budget exits and a generic path for remaining targets. If instruction footprint is dominant, try selective inlining or hot/cold layout. When preparing a published build, evaluate separate Android PGO profiles trained across menus, race starts and steady racing, with a held-out scene. [AOSP Simpleperf counters](https://android.googlesource.com/platform/system/extras/+/refs/heads/main/simpleperf/doc/executable_commands_reference.md) [Clang PGO](https://clang.llvm.org/docs/UsersManual.html#profile-guided-optimization) |
+| Improve presentation and sustained speed | If frames are ready on time but late at display, inspect compositor timing, swapchain queue depth and input latency before an opt-in pacing comparison. Test Swappy only after identifying a display-side issue. For long races, correlate clocks and thermal headroom with frame intervals. Inspect runnable delays and core migrations before changing CPU scheduling. Test an Android performance hint session only if trace evidence implicates CPU ramp-up or scheduling. Keep simulation clocks and input delivery fixed in both experiments. [Perfetto CPU scheduling](https://perfetto.dev/docs/data-sources/cpu-scheduling) [Android Frame Pacing](https://developer.android.com/games/sdk/frame-pacing/) [Android ADPF](https://developer.android.com/games/optimize/adpf/best-practices-adpf) |
+
+Start with the warm 1×/2× comparison and a fresh GS/EE/VU profile.
+Use a repeatable low-readback race window for steady work, plus
+Motegi opening and a night or replay scene for coverage. Compare
+alternating arms and report CPU/GPU work and display intervals
+independently. Use exact FIFO replies, composed frames and sampled
+race state as gates for candidates intended to preserve output.
+A diagnostic change in scale helps identify a bottleneck. It does
+not establish that the lower scale belongs in the play profile.
