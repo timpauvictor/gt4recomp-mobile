@@ -1216,3 +1216,39 @@ API through [the MTVU bridge](../../native/mtvu_bridge.cpp#L24).
   Keep `GT4_MTVU_VERIFY` comparisons for VIF state and ordered
   PATH1 data, and compare downstream FIFO/frame results.
   [Runtime capsule derivation](../../scripts/prepare_perf_runtime.py)
+
+### Actual EE call and dispatch paths
+
+The recovered v2.00 translated units already emit direct calls for
+known targets, including cross-unit calls with fixed entry IDs.
+Cross-unit branches can already use a required host tail call. The
+remaining indirect guest calls use `call`, set the guest target,
+check depth, and route through the central dispatcher. The dispatcher
+checks unwind/idle and runs call-site and target hooks before resolving
+a unit, entry ID and host function pointer. The
+[EE performance scope](../../scripts/prepare_perf_runtime.py#L55)
+wraps the outer dispatch including execution of translated code.
+A large `ee_dispatch` subtotal therefore does not show that lookups
+or indirect branches are hot.
+
+- **Isolate the actual resolver.** Count dispatches by source of entry
+  and classify known direct transfers, indirect guest calls, event
+  re-entry and genuine misses separately. Sample resolver addresses
+  or use sparse scoped counters. If the runtime unit-size division
+  survives in AArch64 and matters, the pinned regular unit table
+  suggests testing a prevalidated shift for power-of-two unit size.
+  Preserve the existing index/span and module fallback for other
+  configurations. Check the code layout and data cache effect of any
+  larger direct entry table before using one.
+  [Generated entry resolution checks](../../scripts/ee_entries.py#L90)
+- **Target stable indirect call sites only.** A narrow ahead-of-time
+  guard on an observed stable target could dispatch a fixed host
+  entry. Keep the full dispatcher for other targets and any call
+  where the existing frame, display or license behavior applies.
+  Do not move preemption, delay-slot work, the depth check or guest
+  return-PC validation. A lookup-only optimization inside the common
+  path is easier to validate than bypassing these hooks at each site.
+  Include both discs and malformed or missing entry controls when
+  qualifying a shared dispatcher change.
+  [License dispatch hook](../../scripts/license_guard_overlay.inc)
+  [LLVM indirect-call promotion implementation](https://llvm.org/doxygen/IndirectCallPromotion_8cpp_source.html)
