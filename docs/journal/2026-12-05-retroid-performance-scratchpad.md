@@ -1933,3 +1933,25 @@ cannot generally interpolate texture indices before palette
 lookup. Compare boundary coordinates, mip/filter cases, palette
 changes and alpha-tested pixels before comparing GPU time.
 [Vulkan filtering and subtexel precision](https://docs.vulkan.org/spec/latest/chapters/textures.html)
+
+### Generated mip-chain layout transitions
+
+The [Vulkan mip generator](../../third_party/armsx2/pcsx2/GS/Renderers/Vulkan/GSTextureVK.cpp#L499)
+blits each level into the next and places both back in their
+previous layout after every step. An intermediate mip therefore
+returns to the common layout before being transitioned again as
+the next blit's source. Generation already has a dirty flag and
+runs at a texture-use boundary. Count how many chains and levels
+are actually generated in warm races versus loading. Separate
+generated levels from guest-supplied mip uploads.
+
+If generation is material, test retaining the intermediate level
+in transfer use and transitioning directly from transfer destination
+to transfer source with the required write-to-read dependency.
+Restore layouts once after the chain where legal. Keep the same
+blits, source level, filter and format conversions. This isolates
+barrier and command overhead before considering a compute mip
+generator, which can round differently between levels. Compare
+odd dimensions, one-pixel axes, uploads since last use, and
+mip-selected draws. Verify every generated level and preserve
+the final image layout. [Khronos runtime mip generation](https://docs.vulkan.org/samples/latest/samples/api/texture_mipmap_generation/README.html)
