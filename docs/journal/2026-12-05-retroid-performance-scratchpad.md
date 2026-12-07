@@ -971,3 +971,49 @@ the existing guest entries and code semantics.
   from other applications do not estimate Retroid gains. The project
   restricts PGO builds to publication candidates.
   [LLVM BOLT requirements](https://github.com/llvm/llvm-project/blob/main/bolt/README.md#input-binary-requirements)
+
+### Driver-cache contention and duplicate shader work
+
+[VKShaderCache](../../third_party/armsx2/pcsx2/GS/Renderers/Vulkan/VKShaderCache.cpp#L674)
+serializes the whole opaque driver cache on its writer thread, normally
+at most once a minute while dirty. TFX creation passes that same
+cache to the driver on both the GS thread and the precompile workers.
+The application mutex protects cache lifetime and reset. Vulkan permits
+simultaneous accesses on this internally synchronized cache, which
+does not establish that the driver executes them without contention.
+The writer separately hashes and saves the output. The current timer
+covers the entire cache flush, so it cannot attribute any stall to a
+driver snapshot versus CPU hashing or file I/O.
+[Vulkan pipeline cache synchronization](https://docs.vulkan.org/spec/latest/chapters/pipelines.html)
+
+- **Split cache activity into timed phases.** Trace the size query,
+  snapshot, bytes serialized, hashing and save separately, alongside
+  the existing TFX module and driver intervals. Capture a long enough
+  workload for periodic dirty saves. If pipeline creation stretches
+  only when snapshots overlap, compare queueing snapshots during a
+  safe menu/loading period or seeding a separate worker cache and
+  merging at a quiescent point. The latter can duplicate cached data
+  and miss cross-worker reuse. Keep dirty tracking, compatibility
+  checks and atomic writes. If the cache grows between size query and
+  copy, record `VK_INCOMPLETE` separately from actual driver errors;
+  current code leaves the cache dirty for a future flush. Measure
+  next-session first-use costs as well as current-frame stalls.
+- **Look for duplicate module builds across distinct pipelines.**
+  [The module getters](../../third_party/armsx2/pcsx2/GS/Renderers/Vulkan/GSDeviceVK.cpp#L8400)
+  release the module-map mutex before building, then insert and discard
+  a redundant module if another thread won the same key. Different
+  full pipeline keys can share that module key. Count duplicate
+  builds split by module key, GS/worker origin and whether shaderc
+  ran. If material, try grouping precompile jobs by already-built
+  modules or assigning in-flight module work to one worker. A
+  frame-critical caller waiting on that worker may cost more than
+  the duplicate, so compare worst first-use latency as well as
+  cumulative CPU. Keep publication safe through shader cache reset
+  and game changes.
+- **Measure the driver-cache hit separately from the SPIR-V hit.**
+  Where pipeline creation feedback is supported, log its validity
+  and application-cache-hit flag with the existing timestamps.
+  A valid hit can still take time in the driver. This distinguishes
+  a retained shader module from whether the driver reused its
+  pipeline work. Compare cold, warm and warmed-by-worker first use.
+  [Vulkan pipeline creation feedback](https://docs.vulkan.org/refpages/latest/refpages/source/VkPipelineCreationFeedback.html)
