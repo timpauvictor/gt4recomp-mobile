@@ -797,3 +797,44 @@ since defaults, profile overrides and game settings can differ.
   change as a separate comparison.
   [Texture cache routing](../../third_party/armsx2/pcsx2/GS/Renderers/HW/GSTextureCache.cpp#L7990)
   [Game-hack masking](../../third_party/armsx2/pcsx2/Pcsx2Config.cpp#L1318)
+
+### Sprite expansion and geometry attribution
+
+The Vulkan [sprite vertex shader](../../third_party/armsx2/bin/resources/shaders/vulkan/tfx.glsl#L357)
+already reconstructs quad corners from endpoint pairs. It fetches two
+records from a storage buffer for each generated vertex, then selects
+the endpoint components. The hardware renderer uses this route when
+vertex expansion is supported and accurate ST/Q handling does not
+require CPU expansion. The fallback calls `Lines2Sprites`. The local
+memory software sprite route has separate depth, blending, texture and
+readback constraints. It is not the same as CPU geometry expansion.
+[Selection](../../third_party/armsx2/pcsx2/GS/Renderers/HW/GSRendererHW.cpp#L6433)
+[Software eligibility](../../third_party/armsx2/pcsx2/GS/Renderers/HW/GSRendererHW.cpp#L11861)
+
+- Count vertices uploaded, generated corners, GPU tiler cycles, and
+  CPU expansion/staging time by primitive and expansion mode.
+  Separate HUD/menu sprites from race triangles and AA1 expansion.
+  The latter has its own geometry amplification, so disable-expansion
+  as a global switch also changes eligibility for some AA1 work.
+  A narrow same-input sprite A/B is a cleaner diagnostic.
+  [Vulkan feature selection](../../third_party/armsx2/pcsx2/GS/Renderers/Vulkan/GSDeviceVK.cpp#L5054)
+- Position stream splitting targets fixed-function fetch. In the
+  shader expansion path, inspect optimized SPIR-V and Mali compiler
+  output before changing the format. The compiler may already
+  eliminate discarded endpoint attributes. If geometry fetch still
+  dominates, test a sprite-specific input record or per-instance
+  endpoint attributes with one fixed quad index sequence. Check
+  whether reduced buffer traffic pays for CPU repacking. Keep
+  provoking vertex, UV/ST/Q, per-sprite far-edge sampling limits,
+  coverage and depth identical. Also test the branch where a
+  precision-sensitive sprite takes the CPU path.
+  [Vulkan vertex input](https://docs.vulkan.org/spec/latest/chapters/fxvertex.html)
+  [Arm index-driven vertex shading](https://developer.arm.com/community/arm-community-blogs/b/mobile-graphics-and-gaming-blog/posts/the-mali-gpu-an-abstract-machine-part-4---the-bifrost-shader-core)
+- If route counts show small direct-memory sprites feeding an exact
+  FIFO read, check whether the *existing* CPU renderer qualifies
+  without first downloading a source or destination. That is a
+  possible way to avoid a GPU submission entirely for a particular
+  producer. Require the same GS bytes and next consumer output,
+  including scaled or alpha-tested edge cases. Do not generalize
+  this to GPU-owned sources, or to Motegi car icons without observing
+  their producer draw classes.
