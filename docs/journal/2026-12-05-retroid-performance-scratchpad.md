@@ -1508,3 +1508,37 @@ pool traversal, an induced draw flush, image allocation or destruction.
   trade CPU allocation overhead for fragmentation or change driver
   layout behavior. Keep recovery and memory-pressure cases.
   [Vulkan memory budgets and suballocation](https://docs.vulkan.org/spec/latest/chapters/memory.html)
+
+### Unwritten attachment stores and feedback copy regions
+
+[Vulkan draw setup](../../third_party/armsx2/pcsx2/GS/Renderers/Vulkan/GSDeviceVK.cpp#L10601)
+can retain a matching depth attachment through color-only draws to
+avoid restarting a render pass. Some passes may therefore carry an
+aspect they never write. Destination-alpha setup is a distinct example:
+it samples color and prepares stencil in its own pass, using the
+shared depth/stencil target and its current store policy.
+[DATE setup](../../third_party/armsx2/pcsx2/GS/Renderers/Vulkan/GSDeviceVK.cpp#L10138)
+
+- Count passes with zero depth writes and zero stencil writes
+  separately, including load clears and second passes. On a feature-
+  compatible device, try a store-none variant only for a pass where
+  the relevant aspect is guaranteed unwritten through its end.
+  Use a prepass whose pipeline and accesses establish that property
+  before opening it, or observe complete pass data before attempting
+  a more general scheduler change. Check combined-depth/stencil
+  restrictions and later reads. STORE_NONE has different
+  synchronization semantics when a preceding store no longer
+  performs the dependency, so qualify barriers and later loads.
+  [Vulkan store operations and read-only access](https://docs.vulkan.org/spec/latest/chapters/renderpass.html)
+- The existing clone path can already copy separate draw and sample
+  rectangles when they are disjoint and cheaper than their union.
+  Its decision is made on original rectangles, then a copy-area
+  policy may snap their extents. Count original versus actual copied
+  area, and check separation of the *final* rectangles before
+  changing that heuristic. Compare larger single copies against
+  extra per-region command cost. Keep the recorded full render-area
+  default as a control. The source documents poor results from a
+  generic shrink-the-render-pass experiment on other tiled devices,
+  so area alone is not a reason to reopen it.
+  [Clone and region selection](../../third_party/armsx2/pcsx2/GS/Renderers/Vulkan/GSDeviceVK.cpp#L10635)
+  [Existing attachment policy analyzer](../../android/tools/analyze_pass_traffic.py)
