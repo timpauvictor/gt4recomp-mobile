@@ -1710,3 +1710,27 @@ comparison, and preserve all per-slot fence lifetimes.
   For Vulkan lifetime changes, validation is an additional control
   for synchronization hazards, with same-input bytes still required.
   [Khronos synchronization validation guidance](https://docs.vulkan.org/tutorial/latest/ML_Inference/Vulkan_Compute_for_ML/06_synchronization.html)
+
+### Prove which driver path an Android experiment exercised
+
+[The Android host](../../android/armsx2gs/gt4gs_host.cpp#L892)
+requests malisx2 as required when that override is set. The driver
+rules subsequently use the loaded driver information and feature
+bits to choose paths, so matching nominal GPU names or launch
+settings does not establish matching renderer behavior.
+[The Vulkan driver report](../../third_party/armsx2/pcsx2/GS/Renderers/Vulkan/GSDeviceVK.cpp#L11176)
+already exposes the loaded driver ID/name/info, enabled extensions,
+feedback mode, descriptor mode, selected stream-ring memory type
+and timing support. Reuse those resolved fields, or the corresponding
+startup logs where report collection is unavailable.
+
+For a settings or driver comparison, record the actual backend,
+driver binary/build identity, effective option or selected route,
+image scale and cache stamps alongside the APK identity, input
+and trace coverage. Mark a fallback that did not engage the
+intended route as an unsupported arm rather than a performance
+result. When comparing drivers, start with independent compatible
+driver caches and an equivalent warm-up. Module-cache hits and
+pipeline-object/cache hits represent different work. Keep exact
+output checks when a new driver selects a different feedback or
+memory route. [Vulkan driver identification](https://docs.vulkan.org/refpages/latest/refpages/source/VkPhysicalDeviceDriverProperties.html)
