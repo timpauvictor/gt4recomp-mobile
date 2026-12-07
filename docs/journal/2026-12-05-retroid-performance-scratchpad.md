@@ -879,3 +879,49 @@ and retain the driver feature gates.
    Validate render-pass self-dependencies, framebuffer-local scope
    and exact output before wider use.
    [Khronos synchronization examples](https://docs.vulkan.org/guide/latest/synchronization_examples.html)
+
+### Texture uploads and alpha analysis
+
+[Source::Flush](../../third_party/armsx2/pcsx2/GS/Renderers/HW/GSTextureCache.cpp#L9115)
+already unswizzles qualifying rectangles directly into mapped Vulkan
+staging. In [PreloadTexture](../../third_party/armsx2/pcsx2/GS/Renderers/HW/GSTextureCache.cpp#L10654)
+that route needs a block-aligned rectangle and no alpha min/max request.
+The fallback can reuse the most recent unswizzled level when its source
+identity and memory write sequence match. Otherwise it expands to
+scratch, may scan alpha, then uploads. Existing hash code already
+uses page write tracking and has a raw block hash path for eligible
+indexed windows. A new cache or unswizzler needs to beat these paths.
+
+- **Attribute fallback bytes by reason.** Count direct staging success,
+  alpha analysis required, cropped/block alignment mismatch, existing
+  unswizzled-result reuse, texture map rejection and dedicated staging
+  allocation. Group by pixel format and mip. Slice CPU time into hash,
+  unswizzle, alpha scan and staging copy. Compare loading as well as
+  repeated laps, because a first texture miss and a repeated update
+  have different costs.
+- **Fuse alpha reduction if expanded uploads dominate.** For a hot
+  aligned format, compute exact alpha extrema from the decoder's
+  vectors as they are written to staging. This could qualify an
+  expanded upload for direct mapping without a second read of the
+  mapped memory. Preserve the texture's exact visible rectangle and
+  alpha expansion rules. Fold partial edges over only their valid
+  pixels, preserve TEXA/AEM and CLUT behavior, and compare both
+  extrema and complete decoded bytes. Keep the existing hash-result
+  reuse path in the comparison so a fusion does not re-decode content.
+  Check results from the actual GS alpha-test and blending decisions
+  changed by those extrema.
+  [Current alpha reduction](../../third_party/armsx2/pcsx2/GS/GS.cpp#L1511)
+  [Arm Advanced SIMD intrinsics](https://arm-software.github.io/acle/neon_intrinsics/advsimd.html)
+- **Check row padding and upload ring pressure.** In
+  [GSTextureVK](../../third_party/armsx2/pcsx2/GS/Renderers/Vulkan/GSTextureVK.cpp#L335),
+  Update sizes from the source pitch aligned to the device's row-pitch
+  alignment. Map sizes from the requested width. Count payload and
+  padding separately for clipped updates, plus forced submissions
+  and dedicated allocations. If wide source pitch is frequent, test
+  repacking only clipped, valid row bytes into the destination pitch
+  and compare CPU copying plus submit cost. Preserve block extent,
+  mip indices and Vulkan copy alignment. Host image copy is a later
+  feature-gated comparison for suitable images only after measuring
+  the current upload path.
+  [Vulkan image copy addressing](https://docs.vulkan.org/guide/latest/image_copies.html)
+  [Khronos host image copy sample](https://docs.vulkan.org/samples/latest/samples/extensions/host_image_copy/README.html)
