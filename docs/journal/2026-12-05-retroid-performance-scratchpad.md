@@ -1017,3 +1017,44 @@ driver snapshot versus CPU hashing or file I/O.
   a retained shader module from whether the driver reused its
   pipeline work. Compare cold, warm and warmed-by-worker first use.
   [Vulkan pipeline creation feedback](https://docs.vulkan.org/refpages/latest/refpages/source/VkPipelineCreationFeedback.html)
+
+### Android swapchain backpressure
+
+The Android Vulkan path already labels presents with GOOGLE display
+timing IDs, with desired time zero, and polls bounded asynchronous
+history every fourth present when supported. It also calls
+`AcquireNextImage` at the tail of the previous present. The next
+present can reuse that cached result. An acquire stall attributed
+only by the thread's current frame can therefore be charged to its
+predecessor. The existing logs carry swapchain generation, present
+ID, submit ID and acquire start/end. Join by those identifiers before
+drawing conclusions from a CPU stack or aggregate wait count.
+[Present and early acquire](../../third_party/armsx2/pcsx2/GS/Renderers/Vulkan/GSDeviceVK.cpp#L2660)
+[Cached acquire and Android timeout](../../third_party/armsx2/pcsx2/GS/Renderers/Vulkan/VKSwapChain.cpp#L1070)
+[Khronos presentation history](https://docs.vulkan.org/refpages/latest/refpages/source/vkGetPastPresentationTimingGOOGLE.html)
+
+- **Identify the limiting queue.** Read swapchain minimum, requested
+  and returned image counts, and present mode alongside the separate
+  GS transport VSYNC limit. Check if a late frame had a long acquire,
+  a GPU completion past its intended latch, or a ready image delayed
+  after handoff. Split acquire call time from GPU waiting for the
+  acquired image semaphore. Classify missing timing IDs separately
+  from measured long gaps. [Existing handoff analysis](../../android/tools/retroid_handoff_timing.sql)
+- **Vary image count only if acquisition is the bottleneck.** The
+  renderer already requests three images for mailbox or direct WSI
+  and otherwise starts from two, then clamps to device limits.
+  A FIFO request for one extra image is meaningful only if the
+  actual count changes. Compare same cadence, same queue topology
+  and game input, and report ready-to-display age and latency
+  together with gap counts. More buffered work can improve
+  throughput while increasing input-to-display delay.
+  [Image-count selection](../../third_party/armsx2/pcsx2/GS/Renderers/Vulkan/VKSwapChain.cpp#L709)
+- **Move acquisition only within the existing ownership contract.**
+  If head-of-line blocking is confirmed, compare early acquire to a
+  finite retry at the latest useful submit point, keeping all
+  surface transitions and acquired-image ownership explicit.
+  Validate pause/resume, resize and surface loss. Preserve the
+  bounded acquire behavior and keep present wait semaphores tied
+  to safe image/fence lifetimes. A fence for GPU draw completion
+  alone does not prove that presentation has retired a semaphore.
+  [Khronos swapchain semaphore reuse](https://docs.vulkan.org/guide/latest/swapchain_semaphore_reuse.html)
