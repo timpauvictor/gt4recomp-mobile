@@ -306,3 +306,111 @@ the first EE loads through the direct and aliased RAM paths,
 coverage of other DMA readers, and a check that all relevant
 completion callbacks see the expected bytes. The static
 audit alone does not establish those conditions.
+
+## Amortization and Vulkan research (2026-12-07)
+
+These are experiment ideas for the Retroid Mali-G77 at 2×. Device
+support and performance for the proposed Vulkan paths are unknown.
+The installed build already prepares the 36 measured Motegi selectors
+at boot and keeps the qualified flare route on the GPU. Start by
+measuring the remaining icon FIFO burst.
+
+### Advance or eliminate exact readback work
+
+1. **Trace the queue before moving work.** The first 12 icon replies
+   accumulated 56–59 ms queued and 23–25 ms in the download phase.
+   Join a transfer ID across the guest descriptor, GS source writes,
+   FIFO service, pass end, submit, GPU timestamps where available,
+   host wait, byte copy and DMA interrupt. Add Android Perfetto
+   FrameTimeline and scheduler slices to distinguish late rendering
+   from thread scheduling and compositor delay. Determine whether
+   the time before service is actionable CPU backlog, waiting for
+   ordered graphics work, or another dependency.
+   Read GPU timestamps after availability so profiling adds no wait.
+   Use calibrated timestamps for host/GPU correlation if supported.
+   [Perfetto FrameTimeline](https://perfetto.dev/docs/data-sources/frametimeline)
+   [Khronos timestamp queries](https://docs.vulkan.org/samples/latest/samples/api/timestamp_queries/README.html)
+2. **Start the copy at the producer.** The observed TRXDIR-to-service
+   window was only 8–51 µs. Look for a point after the last relevant
+   producer write but before TRXDIR where the source rectangle and
+   format are already known. Preserve the snapshot at the original
+   GS command position, including aliased GS memory writes. On a
+   miss or intervening write, take the exact current path. Use a
+   single ordered queue first. Measure whether the copy overlaps
+   useful work and whether advancing submission adds render-pass
+   breaks or extra submits. Signal DMA completion in its original
+   order after the exact bytes are visible in guest RAM.
+   [Vulkan copy commands](https://docs.vulkan.org/spec/latest/chapters/copies.html)
+3. **Reuse staging and isolate the wait.** Measure a persistently
+   mapped ring of bounded readback slots, with per-slot completion
+   and reuse only after GPU and host consumption. Compare compatible
+   host-cached memory types, accounting for non-coherent alignment
+   and invalidation. Time cache invalidation and CPU repacking
+   separately. Try converting and packing only the requested native
+   CT16 rectangle on the GPU if the trace shows costly CPU packing
+   or excess bytes. Preserve exact color conversion, coordinate
+   selection and GS layout. Batch copies only when all sources are
+   ready and there is no earlier guest completion waiting on them.
+   [Vulkan host visibility](https://docs.vulkan.org/spec/latest/chapters/memory.html)
+4. **Reduce disruption to Mali render passes.** Count pass breaks,
+   stores/reloads and forced submissions per reply. Where ordering
+   permits, schedule a copy at a pass boundary that already exists.
+   Check whether barriers cover unrelated resources or stages and
+   narrow them only after identifying the producer and consumer.
+   Try a second queue only as a measured follow-up. Mali can share
+   hardware between compute and vertex work, so extra queues alone
+   do not establish overlap.
+   [Arm Mali synchronization](https://developer.arm.com/community/arm-community-blogs/b/mobile-graphics-and-gaming-blog/posts/vulkan-synchronization-how-pipeline-barriers-map-to-mali-gpu-hardware)
+   [Khronos tile-based rendering guide](https://docs.vulkan.org/guide/latest/tile_based_rendering_best_practices.html)
+   [Khronos async compute sample](https://github.khronos.org/Vulkan-Site/samples/latest/samples/performance/async_compute/README.html)
+5. **Test reuse before considering deferred guest delivery.** Check
+   whether identical reads recur with unchanged GS source versions.
+   An exact cache would need to cover the format, rectangle, source
+   layout and every contributing GS write, including aliasing. The
+   observed 10.5-second delay to seven direct GIF uploads is a lead
+   for later reuse. Deferring guest bytes or acknowledging early
+   would require tracing EE loads, callbacks and other DMA readers.
+   Keep that outside the first experiment.
+
+### Spread pipeline creation across loading frames
+
+1. **Budget new variants by expected first use.** Carry forward the
+   current boot prewarm as the control. Use captured selector order
+   and trustworthy track/loading markers to schedule high-priority
+   variants across menu or loading frames. Stop dispatching more
+   work when time runs low. A budget cannot preempt a compile
+   already in progress. Measure a single background worker against
+   render-thread scheduling, including cache lock contention and
+   CPU contention. Use the existing hybrid fallback only for states
+   where its output has been qualified. Record misses at first use,
+   startup duration, loading duration and opening gaps.
+   [Epic PSO precaching](https://dev.epicgames.com/documentation/en-us/unreal-engine/pso-precaching-for-unreal-engine)
+2. **Reuse across launches and contain cache misses.** Measure cold,
+   warm and cloned-cache runs before changing cache policy. Query
+   pipeline creation feedback where supported to help attribute
+   cache hits and stage durations. If the device enables
+   pipelineCreationCacheControl, try fail-on-compile-required on
+   frame-critical creates and route misses to preparation when a
+   qualified fallback exists. Validate cache compatibility by
+   device, driver and pipeline inputs. Test pipeline binaries or
+   graphics pipeline libraries only after confirming device support
+   and a remaining creation cost. Separately count whether supported
+   dynamic state could reduce the selector set without altering draw
+   behavior.
+   [Khronos pipeline creation feedback](https://docs.vulkan.org/refpages/latest/refpages/source/VK_EXT_pipeline_creation_feedback.html)
+   [Khronos pipeline cache guide](https://docs.vulkan.org/guide/latest/pipeline_cache.html)
+   [Khronos cache control](https://docs.vulkan.org/refpages/latest/refpages/source/VK_EXT_pipeline_creation_cache_control.html)
+   [Khronos pipeline binary sample](https://docs.vulkan.org/samples/latest/samples/extensions/pipeline_binary/README.html)
+   [Khronos Vulkan samples](https://docs.vulkan.org/samples/latest/samples/README.html)
+
+### Compare on hardware
+
+Use the same-input Motegi 2× control with full-session flares and the
+existing startup prewarm. Change one variable per candidate. Record
+worst and p95/p99 opening intervals, counts over 20 ms, queue and
+download times, forced submissions, loading time, thermal status
+and any gain or loss in steady pacing. Verify complete FIFO reply
+hashes, DMA completion order, composed frames and race state.
+Repeat with a low-readback control and add camera changes before
+generalizing. If the trace rules out useful copy overlap, prioritize
+reducing the ordered renderer work ahead of service.
