@@ -1133,3 +1133,46 @@ time separately.
   Compare this independently of [resampler](../../native/pacing.cpp#L121)
   math, keeping the same ratio, cross-block history and rounding.
   Check overflow, short reads, wrap, sink underruns and late frames.
+
+### IOP instruction and event attribution
+
+The retained donor IOP executes one instruction per budget step. It
+fetches RAM or a special trampoline, advances `pc/npc`, decodes a
+nested switch, restores register zero and checks for a pending thread
+switch. The HLE trampoline is dispatched within that loop and has
+the same switch check. The kernel limits a running thread's budget
+at the next event and orders equal-cycle events by insertion
+sequence. Events include audio ticks, disc jobs and DMA completion.
+[The current performance scope](../../scripts/prepare_perf_runtime.py#L53)
+bundles execution and event work into `iop_run`.
+
+- **Attribute before optimizing.** Split time and counts into
+  instructions, HLE dispatch, event handlers, and idle advancement.
+  Rank executed guest PCs and module ownership in each scene.
+  A high `iop_run` measurement with few interpreted instructions
+  could instead be audio or disc work. Use sparse phase counters
+  and profiling symbols, rather than tracing every interpreted
+  instruction in the timing run.
+  [Simpleperf](https://developer.android.com/ndk/guides/simpleperf)
+- **Measure repeated decode only if interpreter CPU is material.**
+  A bounded software decode cache keyed on the fetched instruction
+  word could cache operand fields while continuing to run existing
+  handlers and perform the original fetch. A PC-only cache would
+  need write and reset invalidation, including aliases and module
+  reloads. Compare code/data cache footprint and branch behavior.
+  If one known module dominates, a small ahead-of-time translation
+  is another candidate with unchanged guest switch/interrupt exits,
+  exact delay slots and a counted fallback. Avoid runtime code
+  generation. Modern compilers can already lower switches to
+  jump tables, so inspect the generated dispatch before considering
+  an alternate interpreter layout.
+  [GCC interpreter dispatch background](https://gcc.gnu.org/onlinedocs/gcc-14.2.0/gcc/Labels-as-Values.html)
+- **Keep event order when reducing heap work.** Measure pending
+  event depth, active handler mix, and allocations first. The donor
+  already advances to the next event when idle. A small reserved
+  event container or an optimization for plain tagged jobs is only
+  justified if queue housekeeping shows up. Preserve exact
+  `(cycle, sequence)` ordering, handlers that schedule more work
+  at the current cycle, immediate yield points and save/load
+  order. Do not combine recurring jobs across a point an IOP
+  thread or guest interrupt could observe.
