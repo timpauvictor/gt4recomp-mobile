@@ -27,6 +27,40 @@ measurement can reorder the unmeasured candidates.
 [Timing coverage](#timing-attribution-and-comparison-coverage)
 [Parity coverage](#match-parity-coverage-to-the-optimization)
 
+### First Motegi comparison
+
+Use the current 2× build and same-input opening with the existing
+36-pipeline prewarm. Compare equivalent guest markers and keep the
+exact FIFO setting. The following branches distinguish potential wins:
+
+1. **Request-to-service dominates.** Use thread slices to see whether
+   MTGS is running prior draws, runnable but unscheduled, or blocked.
+   Join the FIFO request to the last source write and earlier submit
+   fences before moving the copy. If earlier graphics work is required,
+   only remove or reschedule work proven independent of the reply.
+2. **The drain or overlap check dominates inside service.** Count work
+   flushed by each drain and by the deferred-draw scheduler. Prove
+   relevant GS blocks, channels and aliases before trying a smaller
+   flush. A read of a texture handle can still depend on a different
+   handle backed by the same GS memory.
+3. **The conversion or fence wait dominates.** Compare the same
+   nearest CT16 result using the existing render/transfer path as
+   the control. Separate conversion GPU time from a fence on a busy
+   submission, and count command-buffer reuse waits independently.
+   A shorter conversion will not remove existing queue debt.
+4. **The image is ready on time.** Follow its buffer through latch
+   and present and check swapchain acquisition before tuning GS
+   work as a display pacing fix.
+
+The [current FIFO analyzer](../../android/tools/analyze_fifo_shader_waits.py#L66)
+already identifies service, download flushes, forced submits and
+nested phases. Retain missing/ambiguous joins as unknown. Nested
+spans overlap and should not be added as independent savings.
+Record a low-overhead paired timing run and a separate same-input
+parity run with reply hashes, DMA completion order, frame hashes
+and race-state coverage.
+[Perfetto CPU scheduling](https://perfetto.dev/docs/data-sources/cpu-scheduling)
+
 ## Initial investigation order
 
 1. **Measure the flare cutoff.** Astra and Opus both put this first. Capture a full warm Motegi West B-Spec race with the Mustang and the installed build. Find the last tagged generation, compare presentation gaps over 20 ms and Vulkan readback time on both sides, and record shader misses and Android thermal status. If the 4,096-read transition is visible, test safe atlas slot reuse after the last draw has consumed the slot. A matched control should move or remove the cutoff. Recheck composed frames, unrelated FIFO replies, and race-state identity.
