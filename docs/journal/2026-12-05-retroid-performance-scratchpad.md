@@ -1542,3 +1542,37 @@ shared depth/stencil target and its current store policy.
   so area alone is not a reason to reopen it.
   [Clone and region selection](../../third_party/armsx2/pcsx2/GS/Renderers/Vulkan/GSDeviceVK.cpp#L10635)
   [Existing attachment policy analyzer](../../android/tools/analyze_pass_traffic.py)
+
+### Exact alpha-test elimination and early fragment rejection
+
+The [hardware renderer](../../third_party/armsx2/pcsx2/GS/Renderers/HW/GSRendererHW.cpp#L4397)
+already retries alpha-test simplification after it learns the direct
+texture's alpha bounds. It excludes potential channel shuffles and
+can update color/depth masks when outcomes are uniform. The
+[alpha-fail path](../../third_party/armsx2/pcsx2/GS/Renderers/HW/GSRendererHW.cpp#L11072)
+already drops a second pass if it writes neither color nor depth,
+and disables depth shader output when depth writes are off.
+[TFX](../../third_party/armsx2/bin/resources/shaders/vulkan/tfx.glsl#L1809)
+uses explicit early tests only for a configured ROV case.
+
+- **Identify fragment-heavy shader states first.** Correlate texture
+  alpha ranges, alpha-test mode, depth output, discard/coverage,
+  destination-alpha test and second-pass counts with actually
+  expensive draws. Analyze those compiled shaders on G77 and use
+  device counters if available. More depth rejection is useful only
+  where it avoids meaningful fragment work. Do not globally force
+  early tests, since the relative order of discard, depth updates
+  and storage writes can change visible and readback results.
+  [Vulkan fragment operation ordering](https://docs.vulkan.org/spec/latest/chapters/fragops.html)
+  [Arm Mali Offline Compiler](https://developer.arm.com/Tools%20and%20Software/Mali%20Offline%20Compiler)
+- **Try tighter conservative bounds only for a recurring state.**
+  A small sampled window of an atlas can have uniform alpha when
+  the whole texture's bounds span the threshold. Explore whether
+  existing valid block or region metadata can give a conservative
+  bound sufficient for the current `TryAlphaTest` logic. Include
+  every filter tap and mip, the wrap/clamp footprint and palette/
+  texture-function alpha changes. Unknown derivatives, aliases or
+  stale alpha metadata should keep the ordinary path. Verify the
+  same color, alpha and depth writes for AFAIL variants and later
+  FIFO and display output. Compare the cost of building the tighter
+  summary against saved shading and second passes.
