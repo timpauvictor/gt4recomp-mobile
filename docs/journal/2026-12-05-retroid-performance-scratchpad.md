@@ -1884,3 +1884,28 @@ local-memory controls, and keep the original DMA completion ordering.
 This is a narrow way to eliminate a readback, independently of
 changing the timing of real image downloads.
 [Vulkan clear-value rules](https://docs.vulkan.org/spec/latest/chapters/clears.html)
+
+### Repeated exact reads and local-memory freshness
+
+[InvalidateLocalMem](../../third_party/armsx2/pcsx2/GS/Renderers/HW/GSTextureCache.cpp#L6129)
+already intersects a color request with the target's drawn-since-read
+rectangle. A full read clears that rectangle and edge strips can trim
+it. An interior read cannot generally be removed from one enclosing
+rectangle. The depth path has a separate heuristic that can enlarge a
+repeated read to the current drawn extent. GPU-owned flare reads
+deliberately leave CPU freshness unchanged.
+
+Count requested area, selected target area, exact downloaded bytes
+and overlapping repeats before adding a separate FIFO cache. If
+repeated interior reads are common, consider tracking current
+local-memory coverage at bounded region or block granularity for
+one format. Eligibility must include prior writes, channel completeness,
+aliases, wrapped addresses and exact conversion identity. Validate
+all subsequent GS consumers as well as the FIFO reply. An alternate
+comparison for a predictable strip sequence is one larger ordered
+snapshot versus several smaller exact downloads. Keep guest replies
+at their original positions and invalidate the saved coverage on
+any intervening observable write. Compare saved submissions against
+extra bytes and tile traffic. A repeated request size alone does
+not establish repeated pixels.
+[Vulkan copy-region rules](https://docs.vulkan.org/spec/latest/chapters/copies.html)
