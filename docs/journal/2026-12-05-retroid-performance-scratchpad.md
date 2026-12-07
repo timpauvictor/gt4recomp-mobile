@@ -1442,3 +1442,34 @@ during steady racing.
    interval explicitly before treating the change as equivalent.
    [Android atomic file semantics](https://developer.android.com/reference/androidx/core/util/AtomicFile)
    [Linux file and directory fsync semantics](https://man7.org/linux/man-pages/man2/fsync.2.html)
+
+### Live controller work absent from replay
+
+The Android activity forwards a motion event's ten gamepad axes via
+separate JNI calls and then forwards the event to SDL. Each JNI
+call queues one event under the same mutex. The game thread swaps
+the queue into a fresh vector and drains it at VBlank before polling
+SDL and merging the virtual pad. Replay applies the recorded state
+directly and bypasses this work. This explains why a replay alone
+cannot measure input-queue contention.
+[Native event drain](../../native/window_sdl.cpp#L297)
+[VBlank input selection](../../native/window_sdl.cpp#L500)
+[Android JNI performance guidance](https://developer.android.com/ndk/guides/jni-tips)
+
+- Profile controller event count, JNI and mutex time, queue high
+  water and drops, SDL refresh, and selected-device rescan cost
+  during live input. A periodic device scan is distinct from
+  per-frame polling. Compare fallback-only and SDL-recognized pads
+  because they exercise different selection paths.
+  [SDL polling and device scan](../../native/host_io.cpp#L351)
+- If material, batch a motion event across JNI once and recycle
+  two reserved native vectors for producer and drain. Preserve
+  relative order with key edges and the current priority of
+  trigger axes. Both Android trigger names can write the same
+  logical trigger and hat axes also overwrite D-pad bits. A generic
+  latest-value map could therefore change input. Use a live input
+  comparison of the merged per-VBlank pad state with a positive
+  control containing button edges, hat transitions and both
+  trigger axes. Keep focus/disconnect behavior and check input
+  age at consumption in addition to frame time.
+  [Current fallback axis mappings](../../native/host_io.cpp#L212)
