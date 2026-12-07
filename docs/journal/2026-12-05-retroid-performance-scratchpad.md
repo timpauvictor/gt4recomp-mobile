@@ -1658,3 +1658,25 @@ execute-and-restart waits and is distinct from the host frame-clock
 spin and the GPU keep-busy workload.
 [Readback spin heuristic](../../third_party/armsx2/common/ReadbackSpinManager.cpp)
 [Android ADPF thermal monitoring](https://developer.android.com/games/optimize/adpf)
+
+### Command-buffer retirement under readback bursts
+
+The renderer has three Vulkan command-resource slots.
+[Slot activation](../../third_party/armsx2/pcsx2/GS/Renderers/Vulkan/GSDeviceVK.cpp#L2785)
+waits on an older fence before recycling the command pool and its
+descriptor pools. The code excludes that wait from
+`GSPerfMon::GpuBlockingWaits`. A low value in that counter therefore
+does not establish that recording never waited for a prior submit.
+FIFO and stream-buffer pressure can generate several submissions
+inside one displayed frame, so count live slots by submit ID.
+
+The existing [proactive readback kick](../../third_party/armsx2/pcsx2/GS/Renderers/Vulkan/GSDeviceVK.cpp#L10310)
+already checks that the next slot has retired before moving work
+forward. Log reason, offered/accepted kick counts and fence age,
+then separate reuse waits from explicit readback waits, upload
+space waits and present backpressure. If reuse dominates, compare
+fewer avoidable mid-frame submissions first. A larger slot count is
+a separate tradeoff in peak live resources and input-to-display
+age. Keep the guest queue limits and swapchain size fixed for that
+comparison, and preserve all per-slot fence lifetimes.
+[Khronos fence-based resource reuse](https://docs.vulkan.org/samples/latest/samples/performance/wait_idle/README.html)
