@@ -1058,3 +1058,43 @@ drawing conclusions from a CPU stack or aggregate wait count.
   to safe image/fence lifetimes. A fence for GPU draw completion
   alone does not prove that presentation has retired a semaphore.
   [Khronos swapchain semaphore reuse](https://docs.vulkan.org/guide/latest/swapchain_semaphore_reuse.html)
+
+### Disc I/O ahead of guest completion
+
+The Android build links the pinned donor `disc.cpp` and the FSV
+capsule selected by [Android CMake](../../android/native/CMakeLists.txt#L305).
+The recovered donor source has a separate disc Reader and optional
+Probe. The FSV path calls `disc::ready(lsn, count)` when it accepts a
+request and again on the scheduled guest job. In the donor, a false
+result at execution defers the job by 1,000 guest microseconds. Android
+currently provides only a Reader, so the probe succeeds and the
+scheduled job reaches `pread` synchronously. This gives a concrete
+place to start read-ahead and a reason to leave the probe's guest
+readiness result alone in a timing-preserving experiment.
+
+- **First test host-only read-ahead.** Use the first accepted
+  offset/length as a hint for a bounded advisory page-cache request
+  on supported descriptors. The scheduled job still reads exact
+  bytes through the original path. Record request-to-due lead time,
+  I/O service time, and which descriptors actually honor the hint.
+  Independent of the hint, preserve the existing zero-fill of short
+  reads and the original byte range. Check simultaneous requests,
+  streamed reads and boot reads that do not pass through the FSV
+  probe. [Android Reader](../../native/android_main.cpp#L82)
+  [POSIX file access advice](https://pubs.opengroup.org/onlinepubs/9699919799/functions/posix_fadvise.html)
+- **Consider a bounded host extent cache only if loading is I/O-bound.**
+  Pull the requested extent into owned staging ahead of the due
+  time. Consume only an exact ready match and otherwise retain
+  the synchronous fallback at the original guest job boundary.
+  Host completion must never write guest RAM or fire SIF completion
+  from the worker. Keep the original destination clipping, reset
+  and close order. A missed prefetch should cost at most bounded
+  extra I/O and memory, and must not add a guest reschedule.
+- **Split memory work from I/O.** FSV allocates a temporary vector
+  then copies into guest memory; IOP reads additionally use byte
+  writes. If a warm profile points to allocation or copying, try
+  reusable bounded scratch before touching guest bus writes.
+  The [existing FSV overlay](../../scripts/fsv_trace_overlay.inc)
+  has LSN, count, destination and a costly per-byte CRC. Use sparse
+  timing for the performance comparison and CRC coverage for byte
+  parity in a separate capture.
