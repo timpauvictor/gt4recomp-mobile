@@ -1909,3 +1909,27 @@ any intervening observable write. Compare saved submissions against
 extra bytes and tile traffic. A repeated request size alone does
 not establish repeated pixels.
 [Vulkan copy-region rules](https://docs.vulkan.org/spec/latest/chapters/copies.html)
+
+### Shader-emulated filtering and duplicate taps
+
+[TFX sample_color](../../third_party/armsx2/bin/resources/shaders/vulkan/tfx.glsl#L1287)
+has a one-tap direct nearest branch. Other nearest states can
+construct four identical coordinates and execute common unpack,
+palette expansion and alpha logic in source, then keep only the
+first color. The compiled shader may already discard redundant
+work. Bilinear paths that require shader emulation calculate and
+mix four taps after palette/alpha interpretation.
+
+First inspect the SPIR-V and device shader report for the dominant
+nearest paletted or emulated-wrap selector. If identical samples
+or alpha work survive, specialize exactly one nearest tap using
+the same coordinate transform and unpack rules. For a bilinear
+candidate, count whether clamping produces coincident taps often
+enough to outweigh shader branching and divergence. Preserve
+the existing interpolation expression and output quantization
+even if a sample is reused, since algebraic substitutions can
+round differently. Hardware bilinear has its own precision and
+cannot generally interpolate texture indices before palette
+lookup. Compare boundary coordinates, mip/filter cases, palette
+changes and alpha-tested pixels before comparing GPU time.
+[Vulkan filtering and subtexel precision](https://docs.vulkan.org/spec/latest/chapters/textures.html)
