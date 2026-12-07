@@ -1812,3 +1812,26 @@ bit after rehashing is not proof that an older window hash is valid.
   Check wrap and aliases, raw CPU stores, writebacks and mip
   windows through hash verification plus frame/FIFO parity.
   [LLVM compact hash table design](https://llvm.org/doxygen/DenseMap_8h.html)
+
+### Shader width and register pressure
+
+The [Vulkan feature enablement](../../third_party/armsx2/pcsx2/GS/Renderers/Vulkan/GSDeviceVK.cpp#L638)
+currently requests shaderFloat16 for its frame-generation option.
+Device support, feature enablement and the actual generated SPIR-V
+width are separate. The [TFX shader](../../third_party/armsx2/bin/resources/shaders/vulkan/tfx.glsl#L1523)
+includes color wrapping, alpha masks, dither, truncation and 16/32-bit
+destination math. Half precision cannot be applied broadly just
+because a final color fits in 8 bits. For example binary16 does not
+represent consecutive integers at the 16-bit color scale.
+
+Start from a measured hot selector and its static register/spill
+report. First consider reducing live ranges or eliminating unused
+state without changing representation. If a width change is
+promising, restrict it to a bounded intermediate whose complete
+input domain and rounding can be checked. Test threshold, wrap,
+negative values and interpolation, and verify the exact output
+on that backend with the feature actually enabled. Keep depth,
+destination feedback and framebuffer mask semantics in parity
+coverage. A register-count change is a prediction until live
+timing shows a benefit.
+[Arm Mali Offline Compiler report fields](https://developer.arm.com/Tools%20and%20Software/Mali%20Offline%20Compiler)
