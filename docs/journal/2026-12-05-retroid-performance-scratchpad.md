@@ -12,7 +12,7 @@ for the remaining candidates.
 | Rank | Optimization area | What would justify the first change |
 | --- | --- | --- |
 | 1 | **Motegi opening FIFO and renderer backlog** | The remaining 83 ms opening gap overlapped icon FIFO reads. The first 12 replies accumulated 56–59 ms before renderer service and 23–25 ms in download. First distinguish front/back queue drains, deferred draws and older GPU work. Try an earlier ordered copy or narrower provably independent flush before spending time on host copies. [FIFO cost split](#motegi-icon-dma-completion-and-cost-split) [Queue and conversion experiments](#readback-experiment-split-by-queue-and-gpu-work) |
-| 2 | **Steady 2× scene rendering** | Run a warm same-input 1×/2× diagnostic with a low-readback scene and a feedback-heavy replay. If GPU work scales with pixel count, rank feedback subdraws, fragment shaders and attachment copy/store traffic by actual time. If tiling or geometry dominates, examine vertex layout and expansion instead. Existing coalescing and palette options offer comparisons before new code. [Steady race comparisons](#configuration-first-comparisons-for-steady-racing) [Feedback subdraws](#feedback-draws-and-exact-subdraw-reduction) |
+| 2 | **Steady 2× scene rendering** | In the earlier over-budget 2× replay, scene work accounted for 95% of measured GPU time and feedback-only passes were the larger contributor among the two main pass groups. Recheck that on the current build with a warm 1×/2× diagnostic and a low-readback control. If GPU work scales with pixel count, rank feedback subdraws, fragment shaders and attachment copy/store traffic by actual time. If tiling or geometry dominates, examine vertex layout and expansion instead. Existing coalescing and palette options offer comparisons before new code. [Prior GPU stage timings](2026-11-29.md#retroid-vulkan-gpu-stage-timings) [Steady race comparisons](#configuration-first-comparisons-for-steady-racing) [Feedback subdraws](#feedback-draws-and-exact-subdraw-reduction) |
 | 3 | **Remaining first-use Vulkan hitches** | Preparing the 36 Motegi pipelines already reduced the worst opening gap in the loading trial. Keep that control. Elsewhere, trace non-hybrid synchronous misses, worker waits, duplicate builds and driver-cache snapshots. Adjust the existing work queue's first-use priority before adding another worker. [Prewarm trial](#motegi-opening-hitch-attribution-and-prewarm-trial) [Driver cache contention](#driver-cache-contention-and-duplicate-shader-work) |
 | 4 | **Other frequent exact visibility reads** | The already enabled light-only route improved warm Motegi pacing. Count how often remaining day, mixed and night routes wait on exact reads. Expand coverage only where cost is material and the consumer proof covers guest reads, packet output and long-session slot reuse. [Flare route boundaries](#where-the-existing-flare-route-can-expand) |
 | 5 | **CPU throughput on ARM64** | Reprofile EE, VU and GS together on the current build. The VU0 macro helper's scalar ARM64 source path, VIF contiguous writes and the older GS strip/clear hotspots are concrete first checks. Use measured CPU time and dependencies to choose among them, texture decoding, GS descriptor/upload work and packet transport. Treat smaller dispatch, memory, VU lookup and hash-memo changes as follow-ups to profiling. [Android CPU audit](#source-audit-of-android-cpu-paths) [VIF unpacking](#vif-unpacking-and-packet-tails) |
@@ -22,8 +22,11 @@ for the remaining candidates.
 
 Use a same-input run with the current profile, paired by guest marker.
 Record the resolved driver path and valid trace coverage. Keep
-performance captures separate from image/FIFO hashing. An early
-measurement can reorder the unmeasured candidates.
+performance captures separate from image/FIFO hashing and periodic
+ADB sampling. The earlier sampling control changed gap frequency
+materially. Check the performance risk of tracing itself.
+[Sampling overhead comparison](2026-11-29.md#retroid-timing-before-android-frame-handoff) 
+An early measurement can reorder the unmeasured candidates.
 [Timing coverage](#timing-attribution-and-comparison-coverage)
 [Parity coverage](#match-parity-coverage-to-the-optimization)
 
