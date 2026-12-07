@@ -1098,3 +1098,38 @@ readiness result alone in a timing-preserving experiment.
   has LSN, count, destination and a costly per-byte CRC. Use sparse
   timing for the performance comparison and CRC coverage for byte
   parity in a separate capture.
+
+### Audio CPU costs without changing guest audio timing
+
+The [SPU2 capsule](../../scripts/prepare_spu2_runtime.py) mixer already
+skips fully off voices. An active voice with zero fixed volume can
+still decode blocks, advance its envelope and address, and generate a
+guest interrupt on a block crossing. The host output toggle is
+therefore a comparison of the output path unless the trace also
+confirms what happened to guest mixing. In a music-heavy menu and a
+full grid, count active voices, decoded blocks and host audio enqueue
+time separately.
+
+- **Prefer exact low-risk loops first.** The final stereo mix loop
+  applies two fixed master gains and saturates. Check LLVM remarks
+  and ARM64 output for this loop before writing intrinsics. For ADPCM,
+  the two predictor history samples make arbitrary parallel decoding
+  within a block unsafe. Count predictor-zero blocks first. Only that
+  scoped path can vectorize extraction and sign/shift directly,
+  while committing the last two samples and exact loop flags as usual.
+  Validate all header shifts, clipping, wrap, loop flags and interrupt
+  order. [LLVM vectorization diagnostics](https://llvm.org/docs/Vectorizers.html)
+  [Arm Advanced SIMD intrinsics](https://arm-software.github.io/acle/neon_intrinsics/advsimd.html)
+- **Skip accumulation only for provably silent fixed-volume voices.**
+  A candidate path can omit interpolation and addition when both
+  fixed gains are zero. It must execute the same position, envelope,
+  block decode and IRQ transitions, and keep volume sweeps on the
+  ordinary path. Compare mixed PCM, voice state and guest interrupt
+  trace. Introduce this only if profiles and muted-voice counts are
+  substantial enough to offset another path.
+- **Measure host copies separately.** [FrameRing](../../native/pacing.cpp#L174)
+  uses modulo and two scalar stores per accepted frame. Two bounded
+  contiguous copies across a wrap can preserve frame order exactly.
+  Compare this independently of [resampler](../../native/pacing.cpp#L121)
+  math, keeping the same ratio, cross-block history and rounding.
+  Check overflow, short reads, wrap, sink underruns and late frames.
