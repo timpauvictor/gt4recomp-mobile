@@ -713,3 +713,47 @@ There are two plausible changes with different timing targets.
    [Current fragment conversion](../../third_party/armsx2/bin/resources/shaders/vulkan/convert.glsl#L185)
    [Vulkan nearest sampling](https://docs.vulkan.org/spec/latest/chapters/textures.html)
    [Vulkan compute-to-host synchronization](https://docs.vulkan.org/guide/latest/synchronization_examples.html#_cpu_read_back_of_data_written_by_a_compute_shader)
+
+### Display-only passes and interlace history
+
+The [GS renderer](../../third_party/armsx2/pcsx2/GS/Renderers/Common/GSRenderer.cpp#L1138)
+already has a cap-driven composition skip with an interlace history-only
+mode. That path has a different purpose from making every displayed
+frame cheaper. Keep 480i menus and 480p races as separate profiles.
+The existing fast field-direct mode still calls merge and updates
+field shift information. Its name alone does not establish that a
+merge image is bypassed.
+
+- **Profile the 480i menu by interlace mode.** In
+  [GSDevice::Interlace](../../third_party/armsx2/pcsx2/GS/Renderers/Common/GSDevice.cpp#L1389),
+  weave and bob have one pass after merge. Blend has weave plus a
+  second pass. FastMAD stores field history in a doubled-height
+  target and reconstructs in a separate pass. Measure GPU merge,
+  deinterlace and present groups separately with the existing
+  [stage analyzer](../../android/tools/analyze_gpu_passes.py). Keep
+  uncapped and complete timestamp groups when comparing modes.
+- **Look for an exactly equivalent one-circuit compose.** For a
+  progressive, opaque, single-circuit frame with no GS feedback
+  write, investigate carrying the source rectangle straight to the
+  final presentation shader. First prove equivalence for clipping,
+  clear color outside the display rectangle, internal-scale
+  coordinates, alpha, filter and quantization. A merge followed by
+  final scaling can apply two different sampling steps. Exclude
+  screenshots, remote play, shader chains and other consumers
+  until the same composited image is available to them. Preserve
+  [the display geometry and new-frame markers](../../third_party/armsx2/pcsx2/GS/Renderers/Common/GSRenderer.cpp#L1367).
+- **Fuse only the final read of a temporal path.** For interlace
+  modes with persistent history, keep the history update exactly
+  where it is. If reconstruction and output scaling dominate a
+  qualified case, test whether the reconstruction can feed final
+  shading without a separate offscreen image. Check opposite
+  parity, first field after reset, camera/mode changes, cropping
+  and high-contrast motion. Same-pixel input attachments can help
+  pointwise composition, but filtered neighbor reads and history
+  span beyond that case, and merging subpasses is driver-dependent.
+  [Khronos tile-based rendering guide](https://docs.vulkan.org/guide/latest/tile_based_rendering_best_practices.html)
+
+Use the stage attribution first. A display-only improvement needs
+an observable reduction in those stages and identical composed
+output for the qualified route. It should be assessed independently
+from scene GPU cost and the Motegi FIFO opening.
